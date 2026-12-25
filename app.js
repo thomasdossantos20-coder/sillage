@@ -5,6 +5,8 @@
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const now = () => Date.now();
+/* une modification est toujours postérieure à la précédente, même si l'autre appareil a une horloge en avance */
+const apres = t => Math.max(now(), (t || 0) + 1);
 const url = u => /^https:\/\//.test(u || '') ? esc(u) : '#';
 const euro = n => Number(n).toLocaleString('fr-FR', {style: 'currency', currency: 'EUR'});
 const jourISO = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -18,7 +20,7 @@ const garderReglages = () => { try { localStorage.setItem('sg_reglages', JSON.st
 
 /* journal : un port par entrée {id, p: parfum, avec: second parfum, d: jour, h: 'jour'|'soir', occ, sprays, tenue, fort, compl, at}
    accords : superpositions essayées {id: 'a+b', a, b, avis: 1|-1, note, at} */
-let etat = {items: [], tomb: {}, gouts: {}, gAt: 0, exclus: [], exAt: 0, journal: [], accords: [], updatedAt: 0};
+let etat = {items: [], tomb: {}, gouts: {}, gAt: 0, exclus: [], exAt: 0, journal: [], accords: [], vers: {}, updatedAt: 0};
 const ui = {vue: 'etagere', liste: 'col', filtre: 'tous', tri: 'ajout', q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
 try { ui.chat = JSON.parse(localStorage.getItem('sg_chat') || '[]'); } catch {}
 let minuteur;
@@ -37,17 +39,18 @@ const cleItem = p => cleParfum(p) + (jumeau(p) ? '|dupe' : '') + '|' + plat(p.co
 const possede = p => { const l = etat.items.filter(x => memeParfum(x, p)); return l.find(x => x.list === 'col') || l[0]; };
 
 /* ces champs ont leur propre date : un commentaire écrit sur le téléphone survit à un prix saisi sur le Mac */
-const CHAMPS_DATES = ['comment', 'rating', 'level', 'list', 'price', 'size'];
+const CHAMPS_DATES = ['comment', 'rating', 'level', 'list', 'price', 'size', 'essai'];
 function changer(p, champs) {
-  Object.assign(p, champs); p.updatedAt = now(); p.maj = {...p.maj};
-  for (const k of CHAMPS_DATES) if (k in champs) p.maj[k] = p.updatedAt;
+  p.maj = {...p.maj}; Object.assign(p, champs); p.updatedAt = apres(p.updatedAt);
+  for (const k of CHAMPS_DATES) if (k in champs) p.maj[k] = Math.max(p.updatedAt, (p.maj[k] || 0) + 1);
 }
 
 /* ---------- ports : le journal fait foi, p.worn en est tiré ---------- */
 /* la nuit appartient à la veille jusqu'à 5 h */
 const jourPort = (t = now()) => jourISO(new Date(t - 5 * 36e5));
-function migrer(e) {
-  if (!Array.isArray(e.journal)) e.journal = (e.items || []).flatMap(p => (p.worn || []).map(d => ({id: 'm' + p.id + d, p: p.id, d, h: 'jour', at: p.updatedAt || 1})));
+function migrer(e, connus = []) {
+  /* une ancienne version de l'appli peut avoir réécrit le dépôt sans journal : le nôtre fait alors foi */
+  if (!Array.isArray(e.journal)) e.journal = connus.length ? [] : (e.items || []).flatMap(p => (p.worn || []).map(d => ({id: 'm' + p.id + d, p: p.id, d, h: 'jour', at: p.updatedAt || 1})));
   if (!Array.isArray(e.accords)) e.accords = [];
   return e;
 }
@@ -60,21 +63,23 @@ const portsDuJour = (d = jourPort()) => etat.journal.filter(j => j.d === d).sort
 const portsDe = p => etat.journal.filter(j => j.p === p.id || j.avec === p.id).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.at - y.at);
 const SPRAYS_ML = 10;
 /* un port entame le flacon quand on connaît sa contenance ; annuler le remplit d'autant */
-function entamer(p, sprays, sens) {
+function entamer(p, sprays) {
   const ml = parseFloat(String(p?.size || '').replace(',', '.'));
-  if (!p || p.level == null || !(ml > 0) || !sprays) return;
-  changer(p, {level: Math.max(0, Math.min(100, Math.round(10 * (p.level - sens * 100 * sprays / SPRAYS_ML / ml)) / 10))});
+  if (!p || p.level == null || !(ml > 0) || !sprays) return 0;
+  const avant = p.level; changer(p, {level: Math.max(0, Math.round(10 * (avant - 100 * sprays / SPRAYS_ML / ml)) / 10)});
+  return Math.round(10 * (avant - p.level)) / 10;
 }
+const rendreNiveau = (p, pris) => { if (p && pris > 0 && p.level != null) changer(p, {level: Math.min(100, Math.round(10 * (p.level + pris)) / 10)}); };
 function porter(p, o = {}) {
   const h = new Date().getHours(), j = {id: uid(), p: p.id, d: jourPort(), h: h >= 17 || h < 5 ? 'soir' : 'jour', sprays: 3, ...o, at: now()};
   etat.journal.push(j);
-  entamer(p, j.sprays, 1); if (j.avec) entamer(parId(j.avec), 1, 1);
+  j.pris = entamer(p, j.sprays); if (j.avec) j.pris2 = entamer(parId(j.avec), 1);
   recalculer(); garder(); return j;
 }
-function modifierPort(j, champs) { Object.assign(j, champs, {at: now()}); recalculer(); garder(); }
+function modifierPort(j, champs) { Object.assign(j, champs, {at: apres(j.at)}); recalculer(); garder(); }
 function oterPort(j) {
-  etat.tomb[j.id] = now(); etat.journal = etat.journal.filter(x => x !== j);
-  entamer(parId(j.p), j.sprays, -1); if (j.avec) entamer(parId(j.avec), 1, -1);
+  etat.tomb[j.id] = apres(j.at); etat.journal = etat.journal.filter(x => x !== j);
+  rendreNiveau(parId(j.p), j.pris); if (j.avec) rendreNiveau(parId(j.avec), j.pris2);
   recalculer(); garder();
 }
 const monProfil = () => profil(collection(), etat.gouts);
@@ -151,14 +156,12 @@ const saisonDe = m => {
   const mois = new Date().getMonth();
   return m ? (m.temp >= 23 ? 'summer' : m.temp >= 14 ? (mois < 6 ? 'spring' : 'autumn') : m.temp >= 9 ? 'autumn' : 'winter') : ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][mois];
 };
+/* même moteur que « Je sors » (porter.js), pour l'occasion la plus probable à cette heure */
 function choixDuJour(m) {
-  const h = new Date().getHours(), mom = h >= 18 || h < 5 ? 'evening' : 'day', s = saisonDe(m);
-  const recents = new Set([1, 2, 3].map(i => jourPort(now() - i * JOUR)));
   const auj = parId(portsDuJour().pop()?.p);
   if (auj) return {p: auj, porte: true};
-  const v = collection().filter(p => p.level !== 0).map(p => ({p, x: (p.seasons?.includes(s) ? 3 : 0) + (p.hours?.includes(mom) ? 1.5 : 0) + (p.rating || 3) * .5 - ((p.worn || []).some(d => recents.has(d)) ? 3 : 0) - (p.worn || []).length * .05 + (hacher(p.id + jourPort()) % 100) / 80}));
-  v.sort((a, b) => b.x - a.x);
-  return v[0] && {p: v[0].p, s, mom};
+  const d = poDefaut(), c = choisir({...d, m})[0];
+  return c && {...c, soir: d.quand === 'soir' || new Date().getHours() >= 17 || new Date().getHours() < 5, occ: d.occ};
 }
 async function duJour() {
   const z = $('#jour'); if (!z || !collection().length) return;
@@ -166,8 +169,8 @@ async function duJour() {
   if (!c || !$('#jour')) return;
   const p = c.p, temps = m ? `${m.temp} °C à ${esc(S.lieu)}${m.pluie ? ', il pleut' : ''}` : '';
   $('#jour').innerHTML = `<section class="jour"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${visuel(p)}</button><div>
-    <h2>${c.porte ? "Tu portes aujourd'hui" : c.mom === 'evening' ? 'Pour ce soir' : "Pour aujourd'hui"}</h2><p class="gros">${esc(p.name)}</p>
-    <p>${c.porte ? 'Bon choix. Reviens le noter ce soir, tes conseils seront plus justes.' : `${temps ? temps + '. ' : ''}${p.seasons?.includes(c.s) ? `Ses notes ${famillesTexte(p)} vont bien avec ce temps.` : `Ses notes ${famillesTexte(p)} changeront un peu.`}`}</p>
+    <h2>${c.porte ? "Tu portes aujourd'hui" : c.soir ? 'Pour ce soir' : "Pour aujourd'hui"}</h2><p class="gros">${esc(p.name)}</p>
+    <p>${c.porte ? "Bon choix. Je te demanderai plus tard s'il a tenu." : `${temps ? temps + '. ' : ''}${esc(c.raisons?.[0] || '')}`}</p>
     <div class="rang">${c.porte ? '' : `<button class="b plein" data-a="porter" data-id="${esc(p.id)}">Je le porte</button>`}<button class="b" data-vue="porter">${c.porte ? 'Tu ressors ?' : 'Selon où tu vas'}</button></div></div></section>`;
   guetter(z);
 }
@@ -248,7 +251,7 @@ function portraitGout(prof) {
   const n = prof.notes.filter(x => x[1] > 0 && NOTES[x[0]] && !BANALES[x[0]]).slice(0, 4).map(x => bas(NOTES[x[0]].n));
   const sucre = Math.round(100 * prof.familles.filter(x => ['gourmand', 'fruite', 'ambre'].includes(x[0])).reduce((a, b) => a + b[1], 0));
   return `<section class="portrait"><h2>Ton goût, d'après ${prof.n} parfum${prof.n > 1 ? 's' : ''}</h2>
-    <p>Tu vas surtout vers le <b>${esc(bas(t[0].n))}</b>${t[1] ? ` et le <b>${esc(bas(t[1].n))}</b>` : ''}. Tes notes repères : ${esc(liste(n))}. Le côté doux et sucré (gourmand, fruité, ambré) pèse ${sucre} % de ta collection.</p>
+    <p>${t[1] ? 'Tes familles principales' : 'Ta famille principale'} : <b>${esc(bas(t[0].n))}</b>${t[1] ? ` et <b>${esc(bas(t[1].n))}</b>` : ''}. Tes notes repères : ${esc(liste(n))}. Le côté doux et sucré (gourmand, fruité, ambré) pèse ${sucre} % de ce portrait.</p>
     ${barre(f)}</section>`;
 }
 function barre(f) {
@@ -292,17 +295,17 @@ async function lancerConseils() {
   const m = ui.mode; ui.conseils[m] = null;
   try { ui.conseils[m] = {l: await conseils(m, etat.items, monProfil(), etat.exclus || [])}; }
   catch (e) { ui.conseils[m] = {err: e.message}; }
-  if (ui.vue === 'nez' && ui.mode === m) { const t = $('.discute input')?.value; rendre(); if (t) $('.discute input').value = t; }
+  if (ui.vue === 'nez' && ui.mode === m) { const c = $('.discute input'), t = c?.value, f = c && document.activeElement === c; rendre(); const d = $('.discute input'); if (d && t) d.value = t; if (d && f) d.focus({preventScroll: true}); }
 }
 /* **gras** et retours à la ligne, rien d'autre */
 const texteIA = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
 const fil = () => ui.chat.map(m => m.moi ? `<div class="moi">${esc(m.t)}</div>` : `<div class="lui${m.err ? ' err' : ''}">${texteIA(m.t)}${m.p?.length ? `<ul class="lignes">${m.p.map(p => ligneHTML(p, esc(p.pq || ''))).join('')}</ul>` : ''}</div>`).join('') + (ui.occupe ? '<p class="charge">Le Nez réfléchit…</p>' : '');
 function brief() {
-  const l = p => `- ${p.name} (${p.house})${p.kind === 'dupe' ? ` [dupe${p.ref?.name ? ' de ' + p.ref.name : ''}]` : ''} : ${toutes(p).map(nomNote).join(', ') || 'notes inconnues'}${p.seasons?.length ? ` ; saisons : ${p.seasons.map(s => bas(SAISONS[s] || '')).join(', ')}` : ''}${p.rating ? ` ; noté ${p.rating}/5` : ''}${p.worn?.length ? ` ; porté ${p.worn.length} fois` : ''}${p.level != null ? ` ; reste ${p.level} %` : ''}${p.comment ? ` ; « ${p.comment} »` : ''}`;
+  const nt = (t, x) => x?.length ? `${t} ${x.map(nomNote).join(', ')}` : '', l = p => `- ${p.name} (${p.house})${p.conc ? ', ' + bas(p.conc) : ''}${p.kind === 'dupe' ? ` [dupe${p.ref?.name ? ' de ' + p.ref.name : ''}${jumeau(p) ? ", notes de l'original" : ''}]` : ''} : ${[nt('tête', p.top), nt('cœur', p.heart), nt('fond', p.base), nt('notes', p.notes)].filter(Boolean).join(' / ') || 'notes inconnues'}${p.seasons?.length ? ` ; saisons : ${p.seasons.map(s => bas(SAISONS[s] || '')).join(', ')}` : ''}${p.hours?.length ? ` ; moments : ${p.hours.map(h => bas(MOMENTS[h] || '')).join(', ')}` : ''}${p.rating ? ` ; noté ${p.rating}/5` : ''}${p.worn?.length ? ` ; porté ${p.worn.length} fois` : ''}${p.level != null ? ` ; reste ${Math.round(p.level)} %` : ''}${p.comment ? ` ; « ${p.comment} »` : ''}`;
   const g = Object.entries(etat.gouts), prof = monProfil(), d = new Date(), nom = id => parId(id)?.name;
-  const ports = [...etat.journal].sort((x, y) => x.d < y.d ? 1 : -1).filter(j => nom(j.p)).slice(0, 12).map(j => `${j.d} ${j.h === 'soir' ? 'soir' : 'journée'} : ${nom(j.p)}${j.avec && nom(j.avec) ? ' + ' + nom(j.avec) : ''}${j.occ && OCCASIONS[j.occ] ? ` (${OCCASIONS[j.occ].nom})` : ''}${j.fort ? ', trop fort' : ''}${j.tenue === 1 ? ', a bien tenu' : j.tenue === -1 ? ', a peu tenu' : ''}${j.compl ? ', compliment reçu' : ''}`);
+  const ports = [...etat.journal].sort((x, y) => x.d < y.d ? 1 : -1).filter(j => nom(j.p)).slice(0, 12).map(j => `${j.d} ${j.h === 'soir' ? 'soir' : 'journée'} : ${nom(j.p)}${j.avec && nom(j.avec) ? ' + ' + nom(j.avec) : ''}${j.occ && OCCASIONS[j.occ] ? ` (${OCCASIONS[j.occ].nom})` : ''}${j.fort > 0 ? ', trop fort' : ''}${j.tenue === 1 ? ', a bien tenu' : j.tenue === -1 ? ', a peu tenu' : ''}${j.compl ? ', compliment reçu' : ''}`);
   const acc = etat.accords.filter(x => nom(x.a) && nom(x.b)).map(x => `${nom(x.a)} + ${nom(x.b)} : ${x.avis > 0 ? 'réussi' : 'raté'}`);
-  return `Nous sommes le ${d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'})}, il est ${d.getHours()} h.${ui.meteo ? ` À ${S.lieu} : ${ui.meteo.temp} °C, ce soir ${meteoA(ui.meteo, 'soir').temp} °C.` : ''}\nSa collection :\n${collection().map(l).join('\n') || 'vide'}\nSes envies : ${envies().map(p => `${p.name} (${p.house})`).join(', ') || 'aucune'}\nÀ l'essai : ${essais().map(p => `${p.name} (${p.house})`).join(', ') || 'rien'}\nPortés récemment : ${ports.join(' ; ') || 'rien de noté'}\nSuperpositions essayées : ${acc.join(' ; ') || 'aucune'}\nFamilles dominantes : ${prof.familles.slice(0, 5).map(([k, x]) => `${FAMILLES[k].n} ${Math.round(x * 100)} %`).join(', ')}\nNotes aimées : ${g.filter(x => x[1] > 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'} ; notes refusées : ${g.filter(x => x[1] < 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'}\nAime les parfums sucrés, débute, connaît peu les notes. Pour chaque original cher conseillé, cite une alternative moins chère si elle existe vraiment.`;
+  return `Nous sommes le ${d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'})}, il est ${d.getHours()} h.${ui.meteo ? ` À ${S.lieu} : ${ui.meteo.temp} °C, ce soir ${meteoA(ui.meteo, 'soir').temp} °C.` : ''}\nSa collection :\n${collection().map(l).join('\n') || 'vide'}\nSes envies : ${envies().map(p => `${p.name} (${p.house})`).join(', ') || 'aucune'}\nÀ l'essai : ${essais().map(p => `${p.name} (${p.house})`).join(', ') || 'rien'}\nPortés récemment : ${ports.join(' ; ') || 'rien de noté'}\nSuperpositions essayées : ${acc.join(' ; ') || 'aucune'}\nFamilles dominantes : ${prof.familles.slice(0, 5).map(([k, x]) => `${FAMILLES[k].n} ${Math.round(x * 100)} %`).join(', ')}\nNotes aimées : ${g.filter(x => x[1] > 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'} ; notes refusées : ${g.filter(x => x[1] < 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'}${typeof poPourNez === 'function' ? '\n' + poPourNez() : ''}\nDébute et connaît peu les notes${prof.familles.slice(0, 2).some(x => x[0] === 'gourmand') ? ', aime les parfums sucrés' : ''}. Pour chaque original cher conseillé, cite une alternative moins chère si elle existe vraiment.`;
 }
 async function discuter(t) {
   t = t.trim(); if (!t || ui.occupe) return false;
@@ -313,7 +316,7 @@ async function discuter(t) {
     await meteo().catch(() => null);
     const hist = ui.chat.filter(m => !m.err).slice(-10), debut = hist.findIndex(m => m.moi);
     const {v} = await gemini(hist.slice(debut).map(m => ({role: m.moi ? 'user' : 'model', parts: [{text: m.moi ? m.t : JSON.stringify({reponse: m.t})}]})),
-      {systeme: `${NEZ}\n${brief()}\nRéponds en JSON : {"reponse":"texte court, 120 mots maximum, **gras** permis","parfums":[{"nom":"","maison":"","pourquoi":"12 mots maximum"}]}. "parfums" liste 0 à 5 parfums cités, nom exact.`, temperature: .7});
+      {systeme: `${NEZ}\n${brief()}\nRéponds en JSON : {"reponse":"texte court, 120 mots maximum, **gras** permis","parfums":[{"nom":"","maison":"","pourquoi":"12 mots maximum"}]}. "parfums" liste 0 à 5 parfums cités, nom exact. « Mes parfums » veut dire uniquement sa collection. S'il hésite entre deux, tranche : un seul nom d'abord, la raison, puis quand l'autre serait mieux. L'appli a fait un calcul local : si tu t'en écartes, dis pourquoi. Ne repropose jamais une superposition ratée.`, temperature: .7});
     ui.chat.push({t: String(v.reponse || 'Je n’ai pas de réponse à ça.'), p: (Array.isArray(v.parfums) ? v.parfums : []).filter(p => p?.nom).slice(0, 5).map(p => ({name: String(p.nom), house: String(p.maison || ''), pq: String(p.pourquoi || '')}))});
   } catch (e) { ui.chat.push({t: e.message, err: 1}); }
   ui.occupe = false; try { localStorage.setItem('sg_chat', JSON.stringify(ui.chat.slice(-30))); } catch {}
@@ -519,11 +522,25 @@ async function gh(chemin, opts = {}) {
 }
 const versB64 = s => { const b = new TextEncoder().encode(s); let x = ''; for (let i = 0; i < b.length; i += 32768) x += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(x); };
 const deB64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
-/* listes datées (journal, accords) : on garde chaque entrée, la plus récente gagne */
-function unir(x, y, tomb) {
+/* deux moitiés d'une même réponse : la plus récente gagne, l'autre comble ses trous */
+const vide = v => v == null || v === '';
+const completerPar = (neuf, vieux) => { const o = {...neuf}; for (const k in vieux) if (vide(o[k])) o[k] = vieux[k]; return o; };
+const plusRecent = (x, y, tx, ty) => tx !== ty ? tx > ty : JSON.stringify(range(x)) >= JSON.stringify(range(y));
+/* listes datées (journal, accords) : on garde chaque entrée */
+function unir(x, y, tomb, definitif = false) {
   const m = new Map();
-  for (const e of [...(x || []), ...(y || [])]) if (e?.id && (!m.has(e.id) || (e.at || 0) > (m.get(e.id).at || 0))) m.set(e.id, e);
-  return [...m.values()].filter(e => !(tomb[e.id] >= (e.at || 0)));
+  for (const e of [...(x || []), ...(y || [])]) if (e?.id) { const f = m.get(e.id); m.set(e.id, !f ? e : plusRecent(e, f, e.at || 0, f.at || 0) ? completerPar(e, f) : completerPar(f, e)); }
+  /* un port annulé l'est pour de bon, même si l'autre appareil l'a complété entre-temps */
+  return [...m.values()].filter(e => definitif ? !tomb[e.id] : !(tomb[e.id] >= (e.at || 0)));
+}
+/* même flacon ajouté sur deux appareils : la fiche gardée reprend ce que l'autre savait de plus */
+function absorber(g, x) {
+  const dg = g.maj || {}, dx = x.maj || {}; g.maj = {...dg};
+  for (const k of CHAMPS_DATES) if (k !== 'list' && !vide(x[k]) && (vide(g[k]) || g[k] === 0 && k === 'rating' || (dx[k] || 0) > (dg[k] || 0))) { g[k] = x[k]; const d = Math.max(dg[k] || 0, dx[k] || 0); if (d) g.maj[k] = d; }
+  if (x.list === 'col' && g.list !== 'col') { g.list = 'col'; g.maj.list = Math.max(dg.list || 0, dx.list || 0, x.addedAt || 0) + 1; }
+  for (const k of Object.keys(x)) if (!k.startsWith('photo') && (vide(g[k]) || Array.isArray(g[k]) && !g[k].length)) g[k] = x[k];
+  if (!Object.keys(g.maj).length) delete g.maj;
+  g.updatedAt = Math.max(g.updatedAt || 0, x.updatedAt || 0) + 1;
 }
 function fusion(a, b) {
   const tomb = {...(b.tomb || {})}; for (const [k, v] of Object.entries(a.tomb || {})) tomb[k] = Math.max(tomb[k] || 0, v);
@@ -532,14 +549,22 @@ function fusion(a, b) {
     const x = m.get(y.id); if (!x) { m.set(y.id, y); continue; }
     const dx = x.maj || {}, dy = y.maj || {}, garde = {}, maj = {...dx};
     for (const k of CHAMPS_DATES) { if ((dx[k] || 0) !== (dy[k] || 0)) garde[k] = (dx[k] || 0) > (dy[k] || 0) ? x[k] : y[k]; if (dy[k]) maj[k] = Math.max(dx[k] || 0, dy[k]); }
+    if (x.essai && y.essai && x.essai.t === y.essai.t) garde.essai = plusRecent(x.essai, y.essai, dx.essai || 0, dy.essai || 0) ? completerPar(x.essai, y.essai) : completerPar(y.essai, x.essai);
     if ((y.updatedAt || 0) > (x.updatedAt || 0)) { for (const k of Object.keys(x)) if (!(k in y)) delete x[k]; Object.assign(x, y); }
     Object.assign(x, garde); if (Object.keys(maj).length) x.maj = maj;
   }
-  /* même flacon ajouté sur deux appareils : on garde la fiche la plus ancienne */
-  const vus = new Map();
-  for (const x of [...m.values()].sort((p, q) => p.addedAt - q.addedAt)) { const k = cleItem(x); if (vus.has(k) && !tomb[vus.get(k)]) { tomb[x.id] = Math.max(now(), x.updatedAt || 0); } else if (!(tomb[x.id] >= (x.updatedAt || 0))) vus.set(k, x.id); }
+  /* vers : fiche en double -> fiche gardée, pour que les ports suivent, même ceux d'un appareil resté longtemps hors ligne */
+  const vus = new Map(), vers = {...(b.vers || {}), ...(a.vers || {})};
+  for (const x of [...m.values()].sort((p, q) => p.addedAt - q.addedAt || (p.id < q.id ? -1 : 1))) {
+    if (tomb[x.id] >= (x.updatedAt || 0)) continue;
+    const k = cleItem(x), g = vus.get(k);
+    if (g) { absorber(g, x); tomb[x.id] = apres(x.updatedAt); vers[x.id] = g.id; } else vus.set(k, x);
+  }
+  const suit = id => { for (let i = 0; vers[id] && i < 5; i++) id = vers[id]; return id; };
+  const journal = unir(a.journal, b.journal, tomb, true).map(j => ({...j, p: suit(j.p), ...(j.avec ? {avec: suit(j.avec)} : {})}));
+  const accords = unir(unir(a.accords, b.accords, tomb).map(c => { const [p, q] = [suit(c.a), suit(c.b)]; return p === c.a && q === c.b ? c : {...c, a: p, b: q, id: [p, q].sort().join('+')}; }), [], tomb).filter(c => c.a !== c.b);
   const ea = a.exAt || 0, eb = b.exAt || 0;
-  return {...a, tomb, items: [...m.values()].filter(x => !(tomb[x.id] >= (x.updatedAt || 0))), journal: unir(a.journal, b.journal, tomb), accords: unir(a.accords, b.accords, tomb),
+  return {...a, tomb, items: [...m.values()].filter(x => !(tomb[x.id] >= (x.updatedAt || 0))), journal, accords, vers,
     exclus: ea === eb ? [...new Set([...(a.exclus || []), ...(b.exclus || [])])] : (ea > eb ? a : b).exclus || [], exAt: Math.max(ea, eb),
     gouts: (a.gAt || 0) >= (b.gAt || 0) ? a.gouts || {} : b.gouts || {}, gAt: Math.max(a.gAt || 0, b.gAt || 0)};
 }
@@ -547,7 +572,7 @@ const point = c => { $('#point').className = c; $('#point').title = {ok: 'Collec
 /* même contenu, quel que soit l'ordre des clés ; ports calculés et prix relevés ne comptent pas */
 const range = x => Array.isArray(x) ? x.map(range) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => [k, range(x[k])])) : x;
 const parIdent = l => [...(l || [])].sort((a, b) => a.id < b.id ? -1 : 1);
-const stable = e => JSON.stringify(range({items: parIdent(e.items).map(({worn, prix, prixAt, ...x}) => x), tomb: e.tomb || {}, gouts: e.gouts || {}, exclus: [...(e.exclus || [])].sort(), exAt: e.exAt || 0, journal: parIdent(e.journal), accords: parIdent(e.accords)}));
+const stable = e => JSON.stringify(range({items: parIdent(e.items).map(({worn, prix, prixAt, ...x}) => x), tomb: e.tomb || {}, gouts: e.gouts || {}, exclus: [...(e.exclus || [])].sort(), exAt: e.exAt || 0, vers: e.vers || {}, journal: parIdent(e.journal), accords: parIdent(e.accords)}));
 let enSynchro = false, encore = false;
 async function synchro(manuel = false, essai = 0) {
   if (!S.ghToken) { if (manuel) dire1('Ajoute ton jeton GitHub'); return false; }
@@ -557,7 +582,7 @@ async function synchro(manuel = false, essai = 0) {
     let f = null; try { f = await gh('data.json'); } catch (e) { if (e.status !== 404) throw e; await fetch(`https://api.github.com/repos/${S.ghOwner}/${S.ghRepo}`, {headers: {Authorization: 'Bearer ' + S.ghToken}}).then(r => { if (!r.ok) throw Object.assign(new Error('introuvable'), {status: 404}); }); }
     /* au-delà de 1 Mo GitHub ne renvoie plus le contenu : mieux vaut s'arrêter que l'écraser */
     if (f && !f.content) throw new Error('la collection est devenue trop lourde pour GitHub');
-    const dist = f ? migrer(JSON.parse(deB64(f.content))) : null, avant = stable(etat);
+    const dist = f ? migrer(JSON.parse(deB64(f.content)), etat.journal) : null, avant = stable(etat);
     if (dist) { etat = fusion(etat, dist); recalculer(); }
     for (const p of etat.items) if (p.photoAt && p.photoUp !== p.photoAt) {
       const l = await idb.get('img:' + p.id).catch(() => null); if (!l || l.at !== p.photoAt) continue;
@@ -627,7 +652,7 @@ const A = {
   },
   reproposer: () => { etat.exclus = []; etat.exAt = now(); ui.conseils = {}; garder(); reglages(); dire1('Ils reviendront dans les conseils'); },
   acquis: () => { const p = ouverte; changer(p, {list: 'col', level: 100}); p.addedAt = now(); ui.conseils = {}; garder(); rendre(); fiche(p); dire1('Rangé sur ton étagère'); },
-  retirer: b => { if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const p = ouverte; etat.tomb[p.id] = now(); etat.items = etat.items.filter(x => x !== p); idb.del('img:' + p.id).catch(() => {}); ui.conseils = {}; garder(); fermer(); rendre(); dire1(p.name + ' retiré'); },
+  retirer: b => { if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const p = ouverte; etat.tomb[p.id] = apres(p.updatedAt); etat.items = etat.items.filter(x => x !== p); idb.del('img:' + p.id).catch(() => {}); ui.conseils = {}; garder(); fermer(); rendre(); dire1(p.name + ' retiré'); },
   vue: b => { const p = ouverte; p.photoMoi = b.dataset.k === 'moi'; p.updatedAt = now(); images(p, b.dataset.k); garder(); rendre(); },
   autre: b => { const p = ouverte; b.disabled = true; b.textContent = 'Je cherche…'; p.photoSaut = (p.photoSaut || 0) + 1; p.updatedAt = now(); images(p, 'bout').then(() => rendre()); garder(); },
   noter: b => { const p = ouverte, v = +b.dataset.v; changer(p, {rating: p.rating === v ? 0 : v}); ui.conseils = {}; garder(); majSuivi(p); },
@@ -657,8 +682,25 @@ document.addEventListener('submit', e => {
 function assainir(x) {
   const nb = (v, max) => v == null || v === '' || !isFinite(v) ? null : Math.max(0, Math.min(max, +v)), l = {};
   if (x.look && typeof x.look === 'object') { if (FORMES[x.look.s]) l.s = x.look.s; for (const k of ['jus', 'cap', 'lab', 'ink']) if (/^#[0-9a-f]{3,8}$/i.test(x.look[k])) l[k] = x.look[k]; if (Array.isArray(x.look.verre) && x.look.verre.every(c => /^#[0-9a-f]{3,8}$/i.test(c))) l.verre = x.look.verre; if (x.look.sansEtiquette) l.sansEtiquette = true; }
-  const {look, ...y} = x; return {...y, ...(look ? {look: l} : {}), level: nb(x.level, 100), rating: Math.round(nb(x.rating, 5) || 0), list: ['col', 'env', 'ess'].includes(x.list) ? x.list : 'col'};
+  const y = {}, txt = v => typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 2000) : '', tx = l => (Array.isArray(l) ? l : []).map(txt).filter(Boolean).slice(0, 40), t = v => +v > 0 && isFinite(v) ? +v : 0;
+  for (const k of ['id', 'name', 'house', 'conc', 'family', 'src', 'size', 'price', 'comment', 'page', 'perfumer', 'year']) y[k] = txt(x[k]);
+  for (const k of ['top', 'heart', 'base', 'notes', 'words', 'seasons', 'hours', 'worn']) y[k] = tx(x[k]);
+  for (const k of ['photoAt', 'photoUp', 'photoSaut', 'addedAt', 'updatedAt']) if (x[k]) y[k] = t(x[k]);
+  for (const k of ['photoCoupe', 'photoMoi']) if (k in x) y[k] = !!x[k];
+  if (x.ref?.name) y.ref = {name: txt(x.ref.name), house: txt(x.ref.house)};
+  if (x.photoSrc?.l) y.photoSrc = {s: txt(x.photoSrc.s), l: txt(x.photoSrc.l)};
+  y.sources = (Array.isArray(x.sources) ? x.sources : []).filter(s => s && s.u).map(s => ({l: txt(s.l), u: txt(s.u)})).slice(0, 8);
+  if (x.essai && typeof x.essai === 'object') { const a = v => [0, 1, 2, 3].includes(v) ? v : null; y.essai = {t: t(x.essai.t), a0: a(x.essai.a0), a30: a(x.essai.a30), a240: a(x.essai.a240), note: txt(x.essai.note)}; }
+  if (x.maj && typeof x.maj === 'object') y.maj = Object.fromEntries(CHAMPS_DATES.filter(k => t(x.maj[k])).map(k => [k, t(x.maj[k])]));
+  return {...y, kind: x.kind === 'dupe' ? 'dupe' : 'original', ...(x.look ? {look: l} : {}), level: nb(x.level, 100), rating: Math.round(nb(x.rating, 5) || 0), list: ['col', 'env', 'ess'].includes(x.list) ? x.list : 'col'};
 }
+function assainirPort(j) {
+  const n = (v, l) => l.includes(v) ? v : undefined;
+  if (!j || typeof j.id !== 'string' || typeof j.p !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(j.d)) return null;
+  return {id: j.id, p: j.p, d: j.d, h: j.h === 'soir' ? 'soir' : 'jour', sprays: Math.max(0, Math.min(20, Math.round(+j.sprays) || 0)) || 3, at: +j.at || 1, ...(typeof j.avec === 'string' && j.avec ? {avec: j.avec} : {}), ...(OCCASIONS[j.occ] ? {occ: j.occ} : {}),
+    tenue: n(j.tenue, [-1, 0, 1]), fort: n(j.fort, [-1, 0, 1]), compl: n(j.compl, [0, 1]), vu: n(j.vu, [1]), pris: +j.pris || 0, pris2: +j.pris2 || 0};
+}
+const assainirAccord = c => c && typeof c.a === 'string' && typeof c.b === 'string' && c.a !== c.b ? {id: [c.a, c.b].sort().join('+'), a: c.a, b: c.b, avis: c.avis > 0 ? 1 : -1, note: String(c.note || '').slice(0, 500), at: +c.at || 1} : null;
 document.addEventListener('change', async e => {
   const t = e.target, k = t.dataset.c, p = ouverte;
   if (CHAMPS[k]) CHAMPS[k](t);
@@ -670,16 +712,18 @@ document.addEventListener('change', async e => {
   if (k === 'paye') { changer(p, {price: t.value.replace(/[^\d.,]/g, '')}); garder(); majSuivi(p); }
   if (k === 'comment') { changer(p, {comment: t.value.trim()}); garder(); }
   if (k === 'importer' && t.files[0]) try {
-    const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.items) || d.items.some(x => !x.id || !x.name)) throw 0;
-    migrer(d); d.items = d.items.map(assainir); d.tomb = {};
+    const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.items) || d.items.some(x => !x?.id || !x.name)) throw 0;
+    d.items = d.items.map(assainir); migrer(d); d.journal = d.journal.map(assainirPort).filter(Boolean); d.accords = d.accords.map(assainirAccord).filter(Boolean); d.tomb = {}; d.vers = {};
+    d.gouts = Object.fromEntries(Object.entries(d.gouts || {}).filter(([, v]) => v === 1 || v === -1)); d.exclus = (Array.isArray(d.exclus) ? d.exclus : []).filter(x => typeof x === 'string');
     /* ce qui avait été retiré et se trouve dans la sauvegarde doit revenir */
     const la = new Set([...etat.items, ...etat.journal, ...etat.accords].map(x => x.id));
-    for (const x of d.items) if (!la.has(x.id)) x.updatedAt = now(); for (const x of [...d.journal, ...d.accords]) if (!la.has(x.id)) x.at = now();
+    for (const x of d.items) if (!la.has(x.id)) x.updatedAt = now(); for (const x of d.accords) if (!la.has(x.id)) x.at = now(); for (const x of d.journal) if (!la.has(x.id) && etat.tomb[x.id]) x.id = uid();
     etat = fusion(etat, d); recalculer(); ui.conseils = {}; await garder(); fermer(); rendre(); dire1(`${d.items.length} parfums importés`);
   } catch { dire1("Ce fichier n'est pas une sauvegarde de Sillage"); }
 });
 document.addEventListener('input', e => { if (e.target.dataset.c === 'niveau') { $('.niv output').textContent = e.target.value + ' %'; const f = $('#ffl svg'); if (f) f.outerHTML = flaconSVG({...ouverte, level: +e.target.value}); } });
-$('#feuille').addEventListener('close', () => { ouverte = courant = null; });
+/* l'événement arrive en différé : une fiche rouverte entre-temps garde la main */
+$('#feuille').addEventListener('close', () => { if (!$('#feuille').open) ouverte = courant = null; });
 addEventListener('hashchange', () => aller(location.hash.slice(1)));
 document.addEventListener('visibilitychange', () => { if (document.hidden) idb.set('etat', etat).catch(() => {}); else synchro(); });
 

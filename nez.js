@@ -116,13 +116,13 @@ const MOTS_FR = {sweet: 'sucré', warm: 'chaud', fresh: 'frais', herbal: 'aromat
 const SAISONS = {spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver'};
 const MOMENTS = {day: 'Journée', evening: 'Soirée', night: 'Nuit'};
 const liste = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1];
-const de = s => (/^[aeiouyhàâéèêîôû]/i.test(s) ? "d'" : 'de ') + s;
+const de = s => (/^[aeiouhàâéèêîôû]/i.test(s) ? "d'" : 'de ') + s;
 const bas = s => s.charAt(0).toLowerCase() + s.slice(1);
 function raconte(p) {
   const m = (p.words || []).map(w => MOTS_FR[w] || '').filter(Boolean).slice(0, 3), n = a => liste((a || []).slice(0, 4).map(x => bas(nomNote(x))));
   const out = [m.length ? `Un parfum ${liste(m)}.` : ''];
-  if (p.top?.length) out.push(`Il s'ouvre sur ${n(p.top)}.`);
-  if (p.heart?.length) out.push(`Puis viennent ${n(p.heart)}.`);
+  if (p.top?.length) out.push(`Au début : ${n(p.top)}.`);
+  if (p.heart?.length) out.push(`Ensuite : ${n(p.heart)}.`);
   if (p.base?.length) out.push(`Ce qui reste sur ta peau : ${n(p.base)}.`);
   if (!p.top?.length && p.notes?.length) out.push(`On y sent surtout ${n(p.notes)}.`);
   return out.filter(Boolean).join(' ');
@@ -303,23 +303,23 @@ async function gemini(contenus, {systeme, web = false, json = true, temperature 
   throw err || new Error('Gemini indisponible');
 }
 const dire = (texte, ...images) => [{role: 'user', parts: [{text: texte}, ...images.map(i => ({inline_data: {mime_type: 'image/jpeg', data: i.split(',')[1]}}))]}];
-const NEZ = `Tu es un nez : un parfumeur expérimenté, passé par Grasse, qui conseille une personne débutante. Tu parles français, tu tutoies, tu restes concret (à quoi ça ressemble, quand le porter) et tu expliques tout mot technique. Tu n'inventes jamais une note, un prix ou un parfum : si tu n'es pas sûr, tu le dis. Un « dupe » s'inspire d'un original, ce n'est pas le même parfum.`;
+const NEZ = `Tu es un nez : un parfumeur expérimenté, passé par Grasse, qui conseille une personne débutante. Tu parles français, tu tutoies, tu restes concret (à quoi ça ressemble, quand le porter) et tu expliques tout mot technique. Tu n'inventes jamais une note, un prix ou un parfum : si tu n'es pas sûr, tu le dis. Un « dupe » s'inspire d'un original, ce n'est pas le même parfum. Repères : une eau de parfum se dose à 2 ou 3 sprays, une eau de toilette à un de plus, un extrait à 1 ou 2, un de moins quand il fait chaud ou en lieu fermé. Pour superposer : deux flacons, le plus fort d'abord, un seul spray d'un parfum très puissant. Ne donne jamais de tenue chiffrée ni de pourcentage de compatibilité.`;
 const FORMAT_FICHE = `{"trouve":true,"nom":"","maison":"","concentration":"","tete":[],"coeur":[],"fond":[],"notes":[],"famille":"une clé parmi ${Object.keys(FAMILLES).join('|')}","saisons":["spring|summer|autumn|winter"],"moments":["day|evening|night"],"inspire_de":{"nom":"","maison":""}}`;
 const tab = x => Array.isArray(x) ? x.filter(y => typeof y === 'string' && y.trim()).slice(0, 14) : [];
 async function ficheIA(name, house) {
   const {v, sources, web} = await gemini(dire(`Donne la composition olfactive du parfum « ${name} »${house ? ` de ${house}` : ''}, d'après le site de la marque ou des parfumeries. N'utilise pas Fragrantica. Notes en français. Si la pyramide n'est pas publiée, mets ce que tu sais dans "notes" et laisse tete/coeur/fond vides. Si ce parfum t'est inconnu, réponds {"trouve":false}. "inspire_de" seulement si c'est un dupe connu. Réponds uniquement avec ce JSON : ${FORMAT_FICHE}`), {systeme: NEZ, web: true, temperature: .1});
   if (!v || v.trouve === false || !(tab(v.tete).length + tab(v.coeur).length + tab(v.fond).length + tab(v.notes).length)) return null;
   return {
-    name: v.nom || name, house: v.maison || house || '', conc: v.concentration || '', family: FAMILLES[v.famille] ? v.famille : '',
+    name: String(v.nom || name), house: String(v.maison || house || ''), conc: String(v.concentration || ''), family: FAMILLES[v.famille] ? v.famille : '',
     top: tab(v.tete).map(canon), heart: tab(v.coeur).map(canon), base: tab(v.fond).map(canon), notes: tab(v.notes).map(canon),
     seasons: tab(v.saisons).filter(x => SAISONS[x]), hours: tab(v.moments).filter(x => MOMENTS[x]), words: [],
-    ...(v.inspire_de?.nom ? {ref: {name: v.inspire_de.nom, house: v.inspire_de.maison || ''}} : {}),
+    ...(v.inspire_de?.nom ? {ref: {name: String(v.inspire_de.nom), house: String(v.inspire_de.maison || '')}} : {}),
     src: web ? 'ia-web' : 'ia', sources: sources.slice(0, 4)
   };
 }
 async function lirePhoto(img) {
   const {v} = await gemini(dire('Lis les étiquettes et reconnais les parfums visibles sur cette photo. Une étiquette simple avec un nom de grande maison sur un flacon générique indique probablement un dupe. Réponds uniquement en JSON : {"parfums":[{"nom":"","maison":"","dupe":false,"niveau":0,"sur":true}]} (niveau = remplissage estimé de 0 à 100, null si le verre est opaque ; sur=false si tu hésites).', img), {systeme: NEZ, temperature: .1});
-  return (Array.isArray(v) ? v : v.parfums || []).filter(x => x && x.nom).slice(0, 12);
+  return (Array.isArray(v) ? v : v.parfums || []).filter(x => x && x.nom).slice(0, 12).map(x => ({...x, nom: String(x.nom), maison: String(x.maison || '')}));
 }
 async function prixIA(p) {
   const {v, sources, web} = await gemini(dire(`Cherche le prix actuel en euros du parfum « ${p.name} » de ${p.house} chez des revendeurs livrant en France. Uniquement des prix lus dans les résultats de recherche. Réponds uniquement en JSON : {"offres":[{"boutique":"","prix":0,"contenance":"100 ml"}]} (liste vide si rien de fiable).`), {systeme: NEZ, web: true, temperature: 0});
