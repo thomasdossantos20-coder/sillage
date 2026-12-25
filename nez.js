@@ -85,7 +85,7 @@ function enCommun(a, b) {
 }
 
 /* ---------- profil de goût ---------- */
-function poidsAvis(p) { return p.rating ? [0, -1, -.3, .7, 1.5, 2.2][p.rating] : 1; }
+function poidsAvis(p) { return p.rating ? [0, -1, -.3, 1, 1.6, 2.2][p.rating] : .7; }
 function profil(items, gouts = {}) {
   const fam = {}, notes = {}, saisons = {};
   for (const p of items) {
@@ -102,7 +102,7 @@ function profil(items, gouts = {}) {
   return {
     familles: pos.map(([k, x]) => [k, x / t]),
     notes: Object.entries(notes).sort((a, b) => b[1] - a[1]),
-    saisons, n: items.length
+    saisons, n: items.length, refus: Object.keys(gouts).filter(k => gouts[k] < 0)
   };
 }
 /* de 0 à 100 : à quel point une liste de notes colle au profil */
@@ -223,7 +223,7 @@ async function conseils(mode, items, prof, exclus) {
   }
   const res = await Promise.allSettled(taches);
   if (!pool.size) { const e = res.find(r => r.status === 'rejected'); if (e) throw e.reason; }
-  const detestees = new Set(prof.notes.filter(x => x[1] < -1).map(x => x[0]));
+  const detestees = new Set(prof.refus);
   const tri = [...pool.values()].sort((a, b) => b.pts - a.pts).slice(0, 24);
   await Promise.allSettled(tri.map(async c => { const p = await portrait(c.name, c.house); if (p) { c.fiche = p; c.aff0 = affinite(p, prof) / 12; } }));
   if (mode === 'proche') tri.sort((a, b) => b.pts + (b.aff0 || 0) - a.pts - (a.aff0 || 0));
@@ -277,12 +277,12 @@ function lireJSON(t) {
 }
 async function gemini(contenus, {systeme, web = false, json = true, temperature = .4} = {}) {
   if (!S.geminiKey) { const e = new Error('Ajoute ta clé Gemini dans les réglages'); e.cle = true; throw e; }
-  let err;
+  let err; const limite = Date.now() + 75000;
   for (const avecWeb of web ? [true, false] : [false]) for (const m of MODELES) {
-    let r;
+    let r; if (Date.now() > limite) throw err || new Error('Gemini met trop de temps, réessaie');
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': S.geminiKey}, signal: AbortSignal.timeout(60000),
+        method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': S.geminiKey}, signal: AbortSignal.timeout(avecWeb ? 45000 : 30000),
         body: JSON.stringify({
           contents: contenus, ...(systeme ? {systemInstruction: {parts: [{text: systeme}]}} : {}), ...(avecWeb ? {tools: [{google_search: {}}]} : {}),
           generationConfig: {temperature, ...(json && !avecWeb ? {responseMimeType: 'application/json'} : {})}

@@ -75,7 +75,7 @@ async function* pistes(p, complet) {
   const t = (await prixBoutique(p).catch(() => ({l: []}))).l.find(x => x.img);
   if (t) yield {u: new URL(t.img).searchParams.get('url') || t.img, s: 'Tendance Parfums', l: t.u};
   /* dernier recours : le Nez cherche une page produit sur tout le web */
-  if (S.geminiKey) {
+  if (S.geminiKey && p.id) {
     const g = await gemini(dire(`Trouve des pages produit en ligne du parfum « ${p.name} » de ${p.house}. Donne uniquement des adresses lues dans les résultats de recherche. JSON : {"pages":["https://..."]}`), {web: true, temperature: 0}).catch(() => null);
     for (const a of g?.web ? [...tab(g.v.pages), ...g.sources.map(x => x.u)].filter(x => /^https:\/\//.test(x)).slice(0, 4) : []) { const u = uneImage(await lirePage(a).catch(() => ({}))); if (u && !/logo/i.test(u)) yield {u: u.replace(/^http:/, 'https:'), s: new URL(a).hostname, l: a}; }
   }
