@@ -43,7 +43,7 @@ function aller(v) {
 }
 function rendre() {
   $$('nav [data-vue]').forEach(b => b.toggleAttribute('aria-current', b.dataset.vue === ui.vue));
-  $('#vue').innerHTML = VUES[ui.vue]();
+  $('#vue').innerHTML = VUES[ui.vue](); guetter($('#vue'));
   if (ui.vue === 'etagere') duJour();
   if (ui.vue === 'nez' && ui.conseils[ui.mode] === undefined && collection().length) lancerConseils();
 }
@@ -71,7 +71,7 @@ function trier(l) {
 function etageres(l) {
   const v = trier(l.filter(p => ui.filtre === 'tous' || p.kind === ui.filtre || (p.seasons || []).includes(ui.filtre)));
   if (!v.length) return `<p class="note-vide">Aucun parfum pour ce filtre.</p>`;
-  return `<ul class="etageres">${v.map(p => `<li><button class="case" data-a="fiche" data-id="${esc(p.id)}"><span class="fl">${flaconSVG(p)}</span>
+  return `<ul class="etageres">${v.map(p => `<li><button class="case" data-a="fiche" data-id="${esc(p.id)}"><span class="fl">${visuel(p)}</span>
     <span class="carton"><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${p.kind === 'dupe' ? '<em>Dupe</em>' : ''}${p.rating ? `<i aria-label="${p.rating} sur 5">${'●'.repeat(p.rating)}</i>` : ''}</span></button></li>`).join('')}</ul>`;
 }
 
@@ -99,10 +99,11 @@ async function duJour() {
   const m = await meteo().catch(() => null), c = choixDuJour(m);
   if (!c || !$('#jour')) return;
   const p = c.p, temps = m ? `${m.temp} °C à ${esc(S.lieu)}${m.pluie ? ', il pleut' : ''}` : '';
-  $('#jour').innerHTML = `<section class="jour"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${flaconSVG(p)}</button><div>
+  $('#jour').innerHTML = `<section class="jour"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${visuel(p)}</button><div>
     <h2>${c.porte ? "Tu portes aujourd'hui" : c.mom === 'evening' ? 'Pour ce soir' : "Pour aujourd'hui"}</h2><p class="gros">${esc(p.name)}</p>
     <p>${c.porte ? 'Bon choix. Reviens le noter ce soir, tes conseils seront plus justes.' : `${temps ? temps + '. ' : ''}${p.seasons?.includes(c.s) ? `Ses notes ${famillesTexte(p)} vont bien avec ce temps.` : `Ses notes ${famillesTexte(p)} changeront un peu.`}`}</p>
     ${c.porte ? '' : `<button class="b plein" data-a="porter" data-id="${esc(p.id)}">Je le porte</button>`}</div></section>`;
+  guetter(z);
 }
 const ADJ = {agrumes: "d'agrumes", fruite: 'fruitées', vert: 'vertes', floral: 'florales', fleurblanche: 'de fleurs blanches', poudre: 'poudrées', epice: 'épicées', bois: 'boisées', cuirfume: 'cuirées', ambre: 'ambrées', gourmand: 'gourmandes', musc: 'musquées', marin: 'marines', oud: "d'oud"};
 const famillesTexte = p => liste(Object.keys(familles(p)).slice(0, 2).map(f => ADJ[f]));
@@ -116,7 +117,7 @@ function vChercher() {
 }
 const ligneHTML = (p, sous = '', plus = '') => {
   const a = possede(p);
-  return `<li><button class="ligne" data-a="ouvrir" data-n="${esc(p.name)}" data-h="${esc(p.house)}">${flaconSVG(a || {...p, level: 92})}<span><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${sous ? `<small>${sous}</small>` : ''}</span>${a ? `<em>${a.list === 'col' ? 'Tu l’as' : 'Envie'}</em>` : p.family && FAMILLES[p.family] ? `<em><s style="background:${FAMILLES[p.family].c}"></s>${esc(FAMILLES[p.family].n)}</em>` : ''}</button>${plus}</li>`;
+  return `<li><button class="ligne" data-a="ouvrir" data-n="${esc(p.name)}" data-h="${esc(p.house)}">${visuel(a || {...p, level: 92})}<span><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${sous ? `<small>${sous}</small>` : ''}</span>${a ? `<em>${a.list === 'col' ? 'Tu l’as' : 'Envie'}</em>` : p.family && FAMILLES[p.family] ? `<em><s style="background:${FAMILLES[p.family].c}"></s>${esc(FAMILLES[p.family].n)}</em>` : ''}</button>${plus}</li>`;
 };
 function resultats() {
   const r = ui.res;
@@ -148,7 +149,7 @@ async function rechercher(q) {
   } else res.err = b.reason.message;
   if (nt.status === 'fulfilled' && nt.value?.liste.length) res.note = {k, l: nt.value.liste.filter(p => !res.base.some(x => memeParfum(x, p)))};
   if (res.note && !res.note.l.length) res.note = null;
-  ui.res = res; if ($('#res')) $('#res').innerHTML = resultats();
+  ui.res = res; if ($('#res')) { $('#res').innerHTML = resultats(); guetter($('#res')); }
 }
 
 /* ---------- mon orgue ---------- */
@@ -209,7 +210,7 @@ function cartes(l) {
   if (!l.length) return '<p class="note-vide">Rien de nouveau dans ce style. Essaie un autre onglet.</p>';
   return `<ul class="cartes">${l.map(c => {
     const alt = dupesDe(c)[0], orig = originauxDe(c)[0], part = c.partage.filter(n => NOTES[n]).slice(0, 4);
-    return `<li><button class="carte" data-a="ouvrir" data-n="${esc(c.name)}" data-h="${esc(c.house)}">${flaconSVG({...c, level: 92})}<span><strong>${esc(c.name)}</strong><span class="mais">${esc(c.house)}</span><small>${esc(c.raisons.slice(0, 2).join(' · '))}</small>
+    return `<li><button class="carte" data-a="ouvrir" data-n="${esc(c.name)}" data-h="${esc(c.house)}">${visuel({...c, page: c.page || c.fiche?.page, level: 92})}<span><strong>${esc(c.name)}</strong><span class="mais">${esc(c.house)}</span><small>${esc(c.raisons.slice(0, 2).join(' · '))}</small>
       ${part.length ? `<span class="pts">${part.map(n => `<span><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</span>`).join('')}</span>` : ''}</span></button>
       ${alt ? `<button class="alt" data-a="ouvrir" data-n="${esc(alt.name)}" data-h="${esc(alt.house)}">Moins cher : <b>${esc(alt.name)}</b>, ${esc(alt.house)}</button>` : orig ? `<button class="alt" data-a="ouvrir" data-n="${esc(orig.name)}" data-h="${esc(orig.house)}">L'original : <b>${esc(orig.name)}</b>, ${esc(orig.house)}</button>` : ''}
       <div class="rang"><button class="b" data-a="envie" data-n="${esc(c.name)}" data-h="${esc(c.house)}">Ajouter aux envies</button><button class="lien" data-a="exclure" data-n="${esc(c.name)}" data-h="${esc(c.house)}">Pas pour moi</button></div></li>`;
@@ -247,7 +248,7 @@ async function discuter(t) {
 let courant = null;
 function feuille(html) {
   const d = $('#feuille'); d.innerHTML = `<button class="fermer" data-a="fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="contenu">${html}</div>`;
-  if (!d.open) d.showModal(); d.scrollTop = 0; d.focus();
+  guetter(d); if (!d.open) d.showModal(); d.scrollTop = 0; d.focus();
 }
 const fermer = () => { const d = $('#feuille'); if (d.open) d.close(); };
 
@@ -292,7 +293,7 @@ function fiche(p) {
   const pr = collection().filter(x => x !== p).map(x => [x, ressemblance(p, x)]).filter(x => x[1] >= 30).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const vraie = p.kind === 'dupe' && p.ref?.name ? p.ref : null;
   const orig = originauxDe(p).filter(o => !vraie || !memeParfum(o, vraie)), alts = [...dupesDe(p), ...(vraie && !memeParfum(vraie, p) ? dupesDe(vraie).filter(d => !memeParfum(d, p)) : [])];
-  feuille(`<div class="f-haut"><div class="f-fl" id="ffl">${flaconSVG(p)}</div><div><h2>${esc(p.name)}</h2><p class="mais">${esc(p.house)}</p>
+  feuille(`<div class="f-haut"><div class="f-img"><div class="f-fl" id="ffl">${flaconSVG(p)}</div><div id="fvues"></div></div><div><h2>${esc(p.name)}</h2><p class="mais">${esc(p.house)}</p>
       <p class="faits">${[p.conc, p.size && p.size + ' ml', p.year, p.perfumer && 'par ' + p.perfumer].filter(Boolean).map(esc).join(' · ')}</p>
       ${p.kind === 'dupe' ? `<p class="tampon">Dupe${vraie ? ` ${esc(de(vraie.name))}${memeParfum(vraie, p) ? '' : ', ' + esc(vraie.house)}` : ''}</p>` : ''}
       ${aff != null ? `<p class="aff"><b>${aff} %</b> dans tes goûts</p>` : ''}</div></div>
@@ -311,7 +312,16 @@ function fiche(p) {
     <p class="bout">${BOUTIQUES.map(([n, f]) => `<a href="${esc(f(encodeURIComponent(p.name + ' ' + p.house)))}" target="_blank" rel="noopener">${n}</a>`).join('')}</p>
     ${mien ? `<div class="rang bas"><button class="b" data-a="modifier">Modifier la fiche</button><button class="lien danger" data-a="retirer">Retirer de ${col ? 'mon étagère' : 'mes envies'}</button></div>` : ''}`);
   if (p.prix?.length) montrerPrix(p, {t: p.prixAt, l: p.prix}, false);
-  if (p.photoAt) photoDe(p).then(d => { if (d && ouverte === p && $('#ffl')) $('#ffl').innerHTML = `<img src="${d}" alt="Mon flacon de ${esc(p.name)}">`; });
+  images(p);
+}
+/* dans la fiche : la photo trouvée en ligne, ou la mienne, au choix */
+async function images(p, voulu) {
+  const la = () => ouverte === p && $('#ffl'), pose = (d, c, alt) => { $('#ffl').innerHTML = `<img src="${d}" class="${c ? 'coupe' : 'photo'}" alt="${esc(alt)}">`; };
+  const b = await photoBoutique(p), d = p.photoAt ? await photoDe(p) : null; if (!la()) return;
+  const moi = voulu ? voulu === 'moi' : p.photoMoi || !b;
+  if (moi && d) pose(d, p.photoCoupe, 'Mon flacon de ' + p.name); else if (b) pose(b.d, b.coupe, 'Flacon de ' + p.name);
+  $('#fvues').innerHTML = moi && d ? (p.photoSrc ? `<small>Photo : <a href="${url(p.photoSrc.l)}" target="_blank" rel="noopener">${esc(p.photoSrc.s)}</a></small>` : '') : b ? `<small>Photo : <a href="${url(b.l)}" target="_blank" rel="noopener">${esc(b.s)}</a></small>${p.id ? '<button class="lien" data-a="autre">Autre photo</button>' : ''}` : `<small>Pas de photo trouvée, voici un dessin.</small>${p.id ? '<button class="lien" data-a="modifier">Ajouter une photo</button>' : ''}`;
+  if (b && d && !p.photoSrc) $('#fvues').insertAdjacentHTML('beforeend', `<button class="lien" data-a="vue" data-k="${moi ? 'bout' : 'moi'}">${moi ? 'Photo officielle' : 'Ma photo'}</button>`);
 }
 function suivi(p) {
   const auj = (p.worn || []).includes(jourISO()), n = (p.worn || []).length;
@@ -337,7 +347,7 @@ async function lancerPrix(ia) {
 /* ---------- ajouter, modifier ---------- */
 function ajouter(p, list) {
   const deja = possede(p); if (deja) { if (deja.list !== list) { deja.list = list; deja.updatedAt = now(); garder(); } return deja; }
-  const x = {...completer(p), id: uid(), list, addedAt: now(), updatedAt: now(), comment: p.comment || '', size: p.size || '', price: ''};
+  const x = {...completer(p), id: uid(), list, photoAt: 0, addedAt: now(), updatedAt: now(), comment: p.comment || '', size: p.size || '', price: ''};
   etat.items.push(x); ui.conseils = {}; garder(); return x;
 }
 const MODELE_NOTES = {top: 'Notes de tête', heart: 'Notes de cœur', base: 'Notes de fond', notes: 'Autres notes'};
@@ -352,6 +362,7 @@ function formulaire(p) {
     <label>Famille<select name="family"><option value="">D'après les notes</option>${Object.entries(FAMILLES).map(([k, f]) => `<option value="${k}"${p.family === k ? ' selected' : ''}>${esc(f.n)}</option>`).join('')}</select></label>
     <fieldset class="choix"><legend>Saisons</legend>${Object.entries(SAISONS).map(([k, l]) => `<label><input type="checkbox" name="s_${k}"${(p.seasons || []).includes(k) ? ' checked' : ''}>${l}</label>`).join('')}</fieldset>
     <label class="b">${p.photoAt ? 'Changer ma photo' : 'Ajouter ma photo'}<input type="file" accept="image/*" name="photo" hidden data-c="nomfichier"></label>
+    <label>Ou l'adresse d'une photo, ou de la fiche en boutique<input name="lienphoto" type="url" inputmode="url" placeholder="https://"></label>
     <button class="b plein large">Enregistrer</button></form>`);
   ouverte = p;
 }
@@ -363,8 +374,10 @@ async function enregistrerFiche(f) {
   if (JSON.stringify(Object.keys(MODELE_NOTES).map(k => c[k])) !== avant) { c.src = 'manuel'; c.sources = []; }
   let x;
   if (p.id) { x = p; if (c.kind !== 'dupe' || !c.ref) delete x.ref; Object.assign(x, c, {updatedAt: now()}); } else x = ajouter({...p, ...c}, p.list || 'col');
-  const ph = d.get('photo'); if (ph?.size) await poserPhoto(x, ph).catch(() => dire1('Photo illisible'));
-  ui.conseils = {}; await garder(); rendre(); fiche(x); dire1('Fiche enregistrée');
+  const ph = d.get('photo'); let souci = '';
+  if (ph?.size) await poserPhoto(x, ph).catch(() => { souci = 'Photo illisible'; });
+  else if (v('lienphoto')) { f.querySelector('.plein').textContent = 'Je récupère la photo…'; await imageDepuis(v('lienphoto')).then(async i => { await rangerPhoto(x, i.d, i.coupe); x.photoSrc = {s: new URL(v('lienphoto')).hostname.replace('www.', ''), l: v('lienphoto')}; }).catch(e => { souci = e.message; }); }
+  ui.conseils = {}; await garder(); rendre(); fiche(x); dire1(souci || 'Fiche enregistrée', souci ? 8000 : 3200);
 }
 
 /* ---------- photos ---------- */
@@ -373,14 +386,15 @@ async function reduire(fichier, max = 900) {
   c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', .84);
 }
-async function poserPhoto(p, fichier) { const d = await reduire(fichier); p.photoAt = now(); await idb.set('img:' + p.id, {at: p.photoAt, d}); p.updatedAt = now(); }
+const poserPhoto = async (p, fichier) => rangerPhoto(p, await reduire(fichier), false);
+async function rangerPhoto(p, d, coupe) { p.photoAt = p.updatedAt = now(); p.photoCoupe = coupe; p.photoMoi = true; delete p.photoSrc; await idb.set('img:' + p.id, {at: p.photoAt, d}); }
 async function photoDe(p) {
   const l = await idb.get('img:' + p.id).catch(() => null);
   if (l && l.at >= p.photoAt) return l.d;
   if (!S.ghToken || p.photoUp !== p.photoAt) return l?.d || null;
   const f = await gh(`img/${p.id}.jpg`).catch(() => null);
   if (!f?.content) return l?.d || null;
-  const d = 'data:image/jpeg;base64,' + f.content.replace(/\s/g, ''); idb.set('img:' + p.id, {at: p.photoAt, d}).catch(() => {}); return d;
+  const b = f.content.replace(/\s/g, ''), d = `data:image/${b.startsWith('UklG') ? 'webp' : 'jpeg'};base64,${b}`; idb.set('img:' + p.id, {at: p.photoAt, d}).catch(() => {}); return d;
 }
 async function surPhoto(fichier) {
   if (!S.geminiKey) { dire1('La reconnaissance a besoin de ta clé Gemini'); return reglages(); }
@@ -464,7 +478,7 @@ function reglages() {
     <label>Ville, pour le parfum du jour<input name="lieu" value="${esc(S.lieu)}"></label>
     <p class="def">Les clés restent sur cet appareil.</p><button class="b plein large">Enregistrer</button></form>
     <h3>Sauvegarde</h3><div class="rang"><button class="b" data-a="synchro">Synchroniser</button><button class="b" data-a="exporter">Exporter</button><label class="b">Importer<input type="file" accept="application/json,.json" data-c="importer" hidden></label></div>
-    <p class="prov">Compositions : <a href="https://www.scento.com/developers/perfume-api" target="_blank" rel="noopener">Scento Perfume API</a>. Prix : Tendance Parfums. Les rapprochements dupe et original viennent d'avis publiés, pas des marques.</p>`);
+    <p class="prov">Compositions : <a href="https://www.scento.com/developers/perfume-api" target="_blank" rel="noopener">Scento Perfume API</a>. Photos : Scento, parfumeries en ligne et Open Beauty Facts. Prix : Tendance Parfums. Les rapprochements dupe et original viennent d'avis publiés, pas des marques.</p>`);
 }
 async function garderForm(f) {
   const d = new FormData(f), v = k => String(d.get(k) || '').trim(), lieu = v('lieu');
@@ -494,6 +508,8 @@ const A = {
   ajouter: b => { const l = b.dataset.l, p = ajouter(ouverte, l); rendre(); fiche(p); dire1(l === 'col' ? 'Rangé sur ton étagère' : 'Ajouté à tes envies'); },
   acquis: () => { const p = ouverte; p.list = 'col'; p.addedAt = p.updatedAt = now(); p.level = 100; ui.conseils = {}; garder(); rendre(); fiche(p); dire1('Rangé sur ton étagère'); },
   retirer: b => { if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const p = ouverte; etat.tomb[p.id] = now(); etat.items = etat.items.filter(x => x !== p); idb.del('img:' + p.id).catch(() => {}); ui.conseils = {}; garder(); fermer(); rendre(); dire1(p.name + ' retiré'); },
+  vue: b => { const p = ouverte; p.photoMoi = b.dataset.k === 'moi'; p.updatedAt = now(); images(p, b.dataset.k); garder(); rendre(); },
+  autre: b => { const p = ouverte; b.disabled = true; b.textContent = 'Je cherche…'; p.photoSaut = (p.photoSaut || 0) + 1; p.updatedAt = now(); images(p, 'bout').then(() => rendre()); garder(); },
   noter: b => { const p = ouverte, v = +b.dataset.v; p.rating = p.rating === v ? 0 : v; p.updatedAt = now(); ui.conseils = {}; garder(); majSuivi(p); },
   porter: b => { const p = parId(b.dataset.id), j = jourISO(), on = (p.worn || []).includes(j); p.worn = on ? p.worn.filter(x => x !== j) : [...(p.worn || []), j]; p.nonPorte = on ? [...(p.nonPorte || []), j] : (p.nonPorte || []).filter(x => x !== j); p.updatedAt = now(); garder(); if ($('#feuille').open) majSuivi(p); rendre(); dire1(on ? 'Annulé' : `Bonne journée avec ${p.name}`); },
   gout: b => { const k = b.dataset.k, v = +b.dataset.v; if (etat.gouts[k] === v) delete etat.gouts[k]; else etat.gouts[k] = v; etat.gAt = now(); ui.conseils = {}; garder(); ouvrirNote(k); rendre(); },

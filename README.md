@@ -18,12 +18,14 @@ Site statique (GitHub Pages), sans étape de fabrication. Données sur l'apparei
 | `notes.js` | Notes en français, familles, équivalents anglais |
 | `dupes.js` | Rapprochements original / alternative, avec leur source |
 | `nez.js` | Ressemblances, profil de goût, conseils, Scento, prix, Gemini |
-| `flacons.js` | Dessin des flacons |
+| `images.js` | Vraies photos : recherche en ligne, détourage |
+| `flacons.js` | Dessin de secours, tant qu'aucune photo n'est trouvée |
 | `app.js` | Écrans et synchronisation |
 
 ## Sources
 
 - Compositions : [Scento Perfume API](https://www.scento.com/developers/perfume-api) (gratuite, sans clé). Fragrantica n'a pas d'API publique et interdit l'extraction, il n'est donc proposé qu'en lien.
+- Photos : Scento, puis cinq parfumeries en ligne, Open Beauty Facts, Tendance Parfums, et enfin Gemini si une clé est posée.
 - Prix : page de recherche de Tendance Parfums, lue via r.jina.ai, à la demande.
 - Météo : Open-Meteo.
 

@@ -136,12 +136,12 @@ let enCours = 0; const file = [];
 const place = () => enCours < 4 ? (enCours++, Promise.resolve()) : new Promise(r => file.push(r));
 const libere = () => { const s = file.shift(); if (s) s(); else enCours--; };
 function scento(chemin, duree = 14 * JOUR) {
-  return enCache('sc:' + chemin, duree, async () => {
+  return enCache('sc2:' + chemin, duree, async () => {
     await place();
     try {
       const r = await fetch(SCENTO + chemin, {signal: AbortSignal.timeout(15000)});
       if (!r.ok && r.status !== 404) throw new Error(r.status === 429 ? 'La base de parfums demande une pause, réessaie dans une minute' : 'Base de parfums indisponible (' + r.status + ')');
-      return (await r.json()).detail || {};
+      const j = await r.json(); return {...(j.detail || {}), _page: j.scento_page?.url || ''};
     } catch (e) {
       throw /Base|base/.test(e.message) ? e : new Error('Base de parfums injoignable, vérifie ta connexion');
     } finally { libere(); }
@@ -164,8 +164,8 @@ async function portrait(name, house) {
     name: nettoie(d.name), house: d.house, year: d.year || '', perfumer: d.perfumer || '',
     conc: ({'eau de parfum': 'Eau de parfum', 'eau de toilette': 'Eau de toilette', 'extrait de parfum': 'Extrait de parfum', parfum: 'Parfum', 'eau de cologne': 'Eau de Cologne'})[d.concentration] || '',
     family: FAM_SCENTO[d.family] || '', top: y.top || [], heart: y.heart || [], base: y.base || [], notes: d.pyramid ? [] : d.notes || [],
-    words: d.character_words || [], seasons: d.wears?.seasons || [], hours: d.wears?.hours || [],
-    src: 'base', sources: [{l: 'Scento', u: 'https://www.scento.com/perfumes'}]
+    page: /\/perfumes\/[a-z0-9-]+$/.test(d._page || '') ? d._page : '', words: d.character_words || [], seasons: d.wears?.seasons || [], hours: d.wears?.hours || [],
+    src: 'base', sources: [{l: 'Scento', u: d._page || 'https://www.scento.com/perfumes'}]
   };
 }
 async function voisins(name, house) {
@@ -246,9 +246,7 @@ const HORS = /d[ée]odorant|gel douche|baume|lait |coffret|brume cheveux|hair mi
 async function prixBoutique(p) {
   const q = p.name.replace(/[’']/g, ' ');
   return enCache('px:' + cleParfum(p), JOUR, async () => {
-    const r = await fetch('https://r.jina.ai/https://www.tendance-parfums.com/catalogsearch/result/?q=' + encodeURIComponent(q), {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(40000)});
-    if (!r.ok) throw new Error(r.status === 429 ? 'Trop de recherches de prix, attends une minute' : 'Boutique injoignable pour le moment');
-    const t = (await r.json()).data?.content || '', i = t.indexOf('Résultats de recherche');
+    const t = (await lirePage('https://www.tendance-parfums.com/catalogsearch/result/?q=' + encodeURIComponent(q), true).catch(() => { throw new Error('Boutique injoignable pour le moment, réessaie dans une minute'); })).content || '', i = t.indexOf('Résultats de recherche');
     if (i < 0) return {t: Date.now(), l: []};
     const corps = t.slice(i), imgs = {}, l = [];
     for (const m of corps.matchAll(/\[!\[[^\]]*\]\((https:\/\/www\.tendance-parfums\.com\/[^)]+)\)\]\((https:\/\/www\.tendance-parfums\.com\/[^)]+)\)/g)) imgs[m[2]] = m[1];

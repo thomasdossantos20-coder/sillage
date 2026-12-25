@@ -1,0 +1,121 @@
+/* Vraies images des flacons : photo trouvée en ligne, sinon ma photo.
+   Le dessin de flacons.js ne sert qu'en attendant, ou quand aucune photo n'existe. */
+'use strict';
+
+/* r.jina.ai accepte 20 lectures par minute : on en garde quelques-unes pour les prix */
+const lectures = [];
+async function lirePage(u, urgent = false) {
+  for (;;) {
+    const t = Date.now(); while (lectures.length && t - lectures[0] > 60000) lectures.shift();
+    if (lectures.length < (urgent ? 19 : 14)) break;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  lectures.push(Date.now());
+  const r = await fetch('https://r.jina.ai/' + u, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(40000)});
+  if (!r.ok) throw new Error('page illisible');
+  return (await r.json()).data || {};
+}
+const uneImage = d => { const l = [].concat(d.metadata?.['og:image'] || []).filter(x => /^https?:/.test(x)); return l.find(x => /\/public$/.test(x)) || l[0] || ''; };
+
+/* cherche l'adresse d'une photo du bon parfum, de la source la plus sûre à la moins sûre */
+const PARFUMERIES = ['fragflex.com', 'sykz.fr', 'www.fragrancelord.com', 'fragranceoutlet.com', 'intenseoud.com'];
+const PAS_FLACON = /sample|[ée]chantillon|decant|tester|coffret|gift set|\bset\b|body|lotion|d[ée]odor|hair|candle|bougie|gel\b|\b(1|2|3|5|8|10) ?ml/i;
+async function* pistes(p) {
+  /* une fiche ouverte passe avant les vignettes en attente */
+  const vite = () => p === ouverte;
+  const nom = mots(p.name).filter(m => !VIDES.has(m)), maison = mots(p.house).filter(m => !VIDES.has(m)), version = t => /\ble parfum\b/.test(plat(t));
+  const colle = t => { const m = mots(t); return version(t) === version(p.name) && (nom.length ? nom : mots(p.name)).every(x => m.includes(x)) && (!maison.length || maison.some(x => m.includes(x))); };
+  let page = p.page;
+  if (!page) page = (await portrait(p.name, p.house).catch(() => null))?.page;
+  if (/^https:\/\/www\.scento\.com\/perfumes\/[a-z0-9-]+$/.test(page || '')) {
+    const u = uneImage(await lirePage(page, vite()).catch(() => ({})));
+    if (u) yield {u, s: 'Scento', l: page};
+  }
+  const simple = plat(p.name).replace(/'/g, ' ');
+  for (const h of PARFUMERIES) {
+    const d = await lirePage(`https://${h}/search/suggest.json?resources%5Btype%5D=product&resources%5Blimit%5D=8&q=${encodeURIComponent(simple)}`, vite()).catch(() => null);
+    let l = []; try { l = JSON.parse(d.content.slice(d.content.indexOf('{'), d.content.lastIndexOf('}') + 1)).resources.results.products; } catch {}
+    /* le titre le plus court est le parfum lui-même, pas une déclinaison */
+    const x = l.filter(y => /^https:/.test(y.image || '') && !PAS_FLACON.test(y.title) && colle(y.title + ' ' + (y.vendor || ''))).sort((a, b) => mots(a.title).length - mots(b.title).length)[0];
+    if (x) yield {u: x.image, s: h.replace('www.', ''), l: `https://${h}${x.url || ''}`};
+  }
+  const o = await fetch('https://world.openbeautyfacts.org/cgi/search.pl?json=1&page_size=8&fields=code,product_name,brands,image_front_url&search_terms=' + encodeURIComponent(p.name + ' ' + (maison[0] || '')), {signal: AbortSignal.timeout(12000)}).then(r => r.json()).catch(() => ({}));
+  const b = (o.products || []).filter(x => x.image_front_url && colle(x.product_name + ' ' + x.brands) && !HORS.test(x.product_name)).sort((x, y) => mots(x.product_name).length - mots(y.product_name).length)[0];
+  if (b) yield {u: b.image_front_url, s: 'Open Beauty Facts', l: 'https://world.openbeautyfacts.org/product/' + b.code};
+  const t = (await prixBoutique(p).catch(() => ({l: []}))).l.find(x => x.img);
+  if (t) yield {u: new URL(t.img).searchParams.get('url') || t.img, s: 'Tendance Parfums', l: t.u};
+  /* dernier recours : le Nez cherche une page produit sur tout le web */
+  if (S.geminiKey) {
+    const g = await gemini(dire(`Trouve des pages produit en ligne du parfum « ${p.name} » de ${p.house}. Donne uniquement des adresses lues dans les résultats de recherche. JSON : {"pages":["https://..."]}`), {web: true, temperature: 0}).catch(() => null);
+    for (const a of g?.web ? [...tab(g.v.pages), ...g.sources.map(x => x.u)].filter(x => /^https:\/\//.test(x)).slice(0, 4) : []) { const u = uneImage(await lirePage(a).catch(() => ({}))); if (u && !/logo/i.test(u)) yield {u: u.replace(/^http:/, 'https:'), s: new URL(a).hostname, l: a}; }
+  }
+}
+
+/* enlève le fond blanc en partant des bords, puis recadre au plus près du flacon */
+async function detourer(blob, max = 700) {
+  const b = await createImageBitmap(blob), k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas');
+  const w = c.width = Math.round(b.width * k), h = c.height = Math.round(b.height * k), x = c.getContext('2d', {willReadFrequently: true});
+  x.drawImage(b, 0, 0, w, h);
+  const im = x.getImageData(0, 0, w, h), d = im.data, clair = i => d[i * 4 + 3] < 12 || Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) > 247;
+  const bord = []; for (let i = 0; i < w; i++) bord.push(i, (h - 1) * w + i); for (let j = 0; j < h; j++) bord.push(j * w, j * w + w - 1);
+  const blancs = bord.filter(clair);
+  if (blancs.length < bord.length * .8) return {d: c.toDataURL('image/jpeg', .84), coupe: false};
+  const vu = new Uint8Array(w * h), pile = [];
+  for (const i of blancs) if (!vu[i]) { vu[i] = 1; pile.push(i); }
+  while (pile.length) { const i = pile.pop(), a = i % w; for (const v of [a ? i - 1 : -1, a < w - 1 ? i + 1 : -1, i - w, i + w]) if (v >= 0 && v < w * h && !vu[v] && clair(v)) { vu[v] = 1; pile.push(v); } }
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let i = 0; i < w * h; i++) if (vu[i]) d[i * 4 + 3] = 0; else {
+    const a = i % w, y = (i / w) | 0; if (a < x0) x0 = a; if (a > x1) x1 = a; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    if ((a && vu[i - 1]) || (a < w - 1 && vu[i + 1]) || vu[i - w] || vu[i + w]) d[i * 4 + 3] = Math.min(255, (255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) * 4 + 40);
+  }
+  if (x1 - x0 < 20 || y1 - y0 < 20) return {d: c.toDataURL('image/jpeg', .84), coupe: false};
+  x.putImageData(im, 0, 0); const s = document.createElement('canvas'); s.width = x1 - x0 + 1; s.height = y1 - y0 + 1; s.getContext('2d').drawImage(c, -x0, -y0);
+  return {d: s.toDataURL('image/webp', .86), coupe: true, haut: s.height > s.width * 1.1};
+}
+async function telecharger(u) {
+  const f = /^https:\/\/(imagedelivery\.net|cdn\.shopify\.com)\//.test(u) ? u : 'https://wsrv.nl/?w=900&output=webp&url=' + encodeURIComponent(u);
+  const r = await fetch(f, {signal: AbortSignal.timeout(20000)});
+  if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) throw new Error('image refusée');
+  return r.blob();
+}
+const enVol = new Map();
+function photoBoutique(p) {
+  const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : '');
+  if (!enVol.has(k)) enVol.set(k, (async () => {
+    const c = await idb.get('im2:' + k).catch(() => null);
+    if (c && Date.now() - c.t < (c.d ? 120 : 5) * JOUR) return c.d ? c : null;
+    if (!navigator.onLine) return null;
+    /* un flacon seul, debout, sur fond blanc gagne ; boîte, affiche ou mise en scène ne servent qu'à défaut */
+    const l = [], pts = x => (x.coupe ? 2 : 0) + (x.haut ? 1 : 0);
+    for await (const f of pistes(p)) {
+      const i = await telecharger(f.u).then(b => detourer(b)).catch(() => null);
+      if (i) l.push({...f, ...i});
+      if (!saut && i && pts(i) === 3) break;
+      if (l.length >= 4) break;
+    }
+    l.sort((a, b) => pts(b) - pts(a));
+    const v = l[saut % (l.length || 1)] || {};
+    await idb.set('im2:' + k, {t: Date.now(), ...v}).catch(() => {});
+    return v.d ? v : null;
+  })().catch(() => { enVol.delete(k); return null; }));
+  return enVol.get(k);
+}
+/* adresse d'une image, ou d'une fiche produit : pour les parfums de niche */
+async function imageDepuis(u) {
+  if (!/^https:\/\//.test(u)) throw new Error("L'adresse doit commencer par https://");
+  try { return (await detourer(await telecharger(u))); } catch {}
+  const i = uneImage(await lirePage(u, true).catch(() => ({})));
+  if (!i) throw new Error("Cette boutique ne laisse pas lire sa photo. Fais un clic droit sur l'image, « Copier l'adresse de l'image », et colle-la ici.");
+  return detourer(await telecharger(i.replace(/^http:/, 'https:')));
+}
+
+/* ---------- affichage ---------- */
+const visuel = p => `<span class="vis" data-n="${esc(p.name)}" data-h="${esc(p.house)}"${p.id ? ` data-id="${esc(p.id)}"` : ''}${p.page ? ` data-p="${esc(p.page)}"` : ''}>${flaconSVG(p)}</span>`;
+const guetteur = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { guetteur.unobserve(e.target); habiller(e.target); } }, {rootMargin: '120px'});
+const guetter = racine => racine.querySelectorAll('.vis:not([data-vu])').forEach(v => { v.dataset.vu = 1; guetteur.observe(v); });
+async function habiller(v) {
+  const p = parId(v.dataset.id) || {name: v.dataset.n, house: v.dataset.h, page: v.dataset.p};
+  const poser = (src, cl) => { const i = new Image(); i.alt = ''; i.className = cl; i.onload = () => { if (v.isConnected) v.replaceChildren(i); }; i.src = src; };
+  const b = p.photoMoi ? null : await photoBoutique(p); if (b) return poser(b.d, b.coupe ? 'coupe' : 'photo');
+  const d = p.photoAt && await photoDe(p); if (d) poser(d, p.photoCoupe ? 'coupe' : 'photo');
+}
