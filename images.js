@@ -93,6 +93,15 @@ async function detourer(blob, max = 700) {
   const vu = new Uint8Array(w * h), pile = [];
   for (const i of blancs) if (!vu[i]) { vu[i] = 1; pile.push(i); }
   while (pile.length) { const i = pile.pop(), a = i % w; for (const v of [a ? i - 1 : -1, a < w - 1 ? i + 1 : -1, i - w, i + w]) if (v >= 0 && v < w * h && !vu[v] && clair(v)) { vu[v] = 1; pile.push(v); } }
+  /* les morceaux restants : le plus gros est le flacon, ce qui flotte juste en dessous est son reflet sur la table */
+  const lab = new Int32Array(w * h), morceaux = [];
+  for (let k = 0; k < w * h; k++) if (!vu[k] && !lab[k]) {
+    const m = {id: morceaux.length + 1, n: 0, haut: h, bas: 0}; morceaux.push(m); lab[k] = m.id; pile.push(k);
+    while (pile.length) { const i = pile.pop(), a = i % w, y = (i / w) | 0; m.n++; if (y < m.haut) m.haut = y; if (y > m.bas) m.bas = y; for (const v of [a ? i - 1 : -1, a < w - 1 ? i + 1 : -1, i - w, i + w]) if (v >= 0 && v < w * h && !vu[v] && !lab[v]) { lab[v] = m.id; pile.push(v); } }
+  }
+  const corps = morceaux.reduce((a, b) => b.n > a.n ? b : a, {n: 0});
+  const reflets = new Set(morceaux.filter(m => m !== corps && m.n < corps.n * .3 && m.haut > corps.bas - h * .03).map(m => m.id));
+  if (reflets.size) for (let i = 0; i < w * h; i++) if (reflets.has(lab[i])) vu[i] = 1;
   let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let i = 0; i < w * h; i++) if (vu[i]) d[i * 4 + 3] = 0; else {
     const a = i % w, y = (i / w) | 0; if (a < x0) x0 = a; if (a > x1) x1 = a; if (y < y0) y0 = y; if (y > y1) y1 = y;
@@ -113,7 +122,7 @@ let vign = 0; const attente = [];
 function photoBoutique(p, complet = true) {
   const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : ''), kv = k + (complet ? '' : '~');
   if (!enVol.has(kv)) enVol.set(kv, (async () => {
-    const c = await idb.get('im3:' + k).catch(() => null);
+    const c = await idb.get('im4:' + k).catch(() => null);
     if (c && Date.now() - c.t < (c.d ? 120 : 5) * JOUR) return c.d ? c : null;
     if (!navigator.onLine) return null;
     /* trois vignettes à la fois, dans l'ordre de la liste */
@@ -130,7 +139,7 @@ function photoBoutique(p, complet = true) {
     l.sort((a, b) => pts(b) - pts(a));
     const v = l[saut % (l.length || 1)] || {};
     /* une panne de réseau ne doit pas être retenue comme « pas de photo » */
-    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im3:' + k, {t: Date.now(), ...v}).catch(() => {});
+    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im4:' + k, {t: Date.now(), ...v}).catch(() => {});
     if (!v.d && ratees !== r0) enVol.delete(kv);
     return v.d ? v : null;
     } finally { if (!complet) { vign--; attente.shift()?.(); } }
