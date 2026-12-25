@@ -3,45 +3,75 @@
 'use strict';
 
 /* r.jina.ai accepte 20 lectures par minute : on en garde quelques-unes pour les prix */
-const lectures = [];
+const lectures = []; let pause = 0, ratees = 0;
 async function lirePage(u, urgent = false) {
-  for (;;) {
-    const t = Date.now(); while (lectures.length && t - lectures[0] > 60000) lectures.shift();
-    if (lectures.length < (urgent ? 19 : 14)) break;
-    await new Promise(r => setTimeout(r, 1500));
+  for (let essai = 0; ; essai++) {
+    for (;;) {
+      const t = Date.now(); while (lectures.length && t - lectures[0] > 60000) lectures.shift();
+      if (t > pause && lectures.length < (urgent ? 19 : 14)) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    lectures.push(Date.now());
+    try {
+      const r = await fetch('https://r.jina.ai/' + u, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(40000)});
+      if (r.ok) return (await r.json()).data || {};
+      /* limite atteinte (partagée avec le Vestiaire) : on attend un peu et on reprend */
+      if (r.status === 429 && essai < 3) { pause = Date.now() + 15000; continue; }
+    } catch {}
+    ratees++; throw new Error('page illisible');
   }
-  lectures.push(Date.now());
-  const r = await fetch('https://r.jina.ai/' + u, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(40000)});
-  if (!r.ok) throw new Error('page illisible');
-  return (await r.json()).data || {};
 }
 const uneImage = d => { const l = [].concat(d.metadata?.['og:image'] || []).filter(x => /^https?:/.test(x)); return l.find(x => /\/public$/.test(x)) || l[0] || ''; };
 
 /* cherche l'adresse d'une photo du bon parfum, de la source la plus sûre à la moins sûre */
 const PARFUMERIES = ['fragflex.com', 'sykz.fr', 'www.fragrancelord.com', 'fragranceoutlet.com', 'intenseoud.com'];
 const PAS_FLACON = /sample|[ée]chantillon|decant|tester|coffret|gift set|\bset\b|body|lotion|d[ée]odor|hair|candle|bougie|gel\b|\b(1|2|3|5|8|10) ?ml/i;
-async function* pistes(p) {
+/* la page d'une marque chez Scento montre tous ses flacons : une seule lecture pour toute une liste */
+const vitrines = new Map();
+function vitrine(p, urgent) {
+  const m = /^https:\/\/www\.scento\.com\/brand\/([a-z0-9-]+)$/.exec(p.page || ''), slug = m ? m[1] : plat(p.house).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!vitrines.has(slug)) vitrines.set(slug, enCache('vi:' + slug, 14 * JOUR, async () => {
+    const t = (await lirePage('https://www.scento.com/brand/' + slug, urgent)).content || '';
+    return [...t.matchAll(/!\[Image \d+: ([^\]\n]+)\]\((https:\/\/[^)\s]*imagedelivery[^)\s]*)\)/g)].map(x => ({n: x[1].replace(/ - luxury perfume bottle$/, ''), u: new URL(x[2]).searchParams.get('url') || x[2]})).filter(x => /\/public$/.test(x.u) && !/brand story|logo/i.test(x.n));
+  }).catch(() => { vitrines.delete(slug); return []; }));
+  return vitrines.get(slug).then(l => ({l, slug}));
+}
+/* une recherche dans une parfumerie, partagée entre les vignettes d'une même marque */
+const rayons = new Map();
+function rayon(h, q, urgent) {
+  const k = h + '|' + q;
+  if (!rayons.has(k)) rayons.set(k, enCache('ry:' + k, 7 * JOUR, async () => {
+    const d = await lirePage(`https://${h}/search/suggest.json?resources%5Btype%5D=product&resources%5Blimit%5D=10&q=${encodeURIComponent(q)}`, urgent);
+    return JSON.parse(d.content.slice(d.content.indexOf('{'), d.content.lastIndexOf('}') + 1)).resources.results.products.filter(y => /^https:/.test(y.image || '')).map(y => ({title: y.title, vendor: y.vendor || '', image: y.image, url: y.url || ''}));
+  }).catch(() => { rayons.delete(k); return []; }));
+  return rayons.get(k);
+}
+/* complet : fiche ouverte ou parfum à moi. Sinon, une vignette se contente des lectures les plus rentables. */
+async function* pistes(p, complet) {
   /* une fiche ouverte passe avant les vignettes en attente */
   const vite = () => p === ouverte;
   const nom = mots(p.name).filter(m => !VIDES.has(m)), maison = mots(p.house).filter(m => !VIDES.has(m)), version = t => /\ble parfum\b/.test(plat(t));
   const colle = t => { const m = mots(t); return version(t) === version(p.name) && (nom.length ? nom : mots(p.name)).every(x => m.includes(x)) && (!maison.length || maison.some(x => m.includes(x))); };
+  const {l: vit, slug} = await vitrine(p, vite()), sansMaison = t => mots(t).filter(x => !mots(p.house).includes(x)).join(' ');
+  const dans = vit.find(x => mots(x.n).some(y => mots(p.house).includes(y)) && sansMaison(x.n) === sansMaison(p.name));
+  if (dans) yield {u: dans.u, s: 'Scento', l: 'https://www.scento.com/brand/' + slug};
   let page = p.page;
-  if (!page) page = (await portrait(p.name, p.house).catch(() => null))?.page;
-  if (/^https:\/\/www\.scento\.com\/perfumes\/[a-z0-9-]+$/.test(page || '')) {
+  if (!page && complet) page = (await portrait(p.name, p.house).catch(() => null))?.page;
+  if ((complet || !vit.length) && /^https:\/\/www\.scento\.com\/perfumes\/[a-z0-9-]+$/.test(page || '')) {
     const u = uneImage(await lirePage(page, vite()).catch(() => ({})));
     if (u) yield {u, s: 'Scento', l: page};
   }
   const simple = plat(p.name).replace(/'/g, ' ');
-  for (const h of PARFUMERIES) {
-    const d = await lirePage(`https://${h}/search/suggest.json?resources%5Btype%5D=product&resources%5Blimit%5D=8&q=${encodeURIComponent(simple)}`, vite()).catch(() => null);
-    let l = []; try { l = JSON.parse(d.content.slice(d.content.indexOf('{'), d.content.lastIndexOf('}') + 1)).resources.results.products; } catch {}
+  const marque = plat(p.house).replace(/'/g, ' ');
+  for (const [h, q] of complet ? PARFUMERIES.map(h => [h, simple]) : [[PARFUMERIES[0], marque], [PARFUMERIES[2], marque], [PARFUMERIES[0], simple]]) {
     /* le titre le plus court est le parfum lui-même, pas une déclinaison */
-    const x = l.filter(y => /^https:/.test(y.image || '') && !PAS_FLACON.test(y.title) && colle(y.title + ' ' + (y.vendor || ''))).sort((a, b) => mots(a.title).length - mots(b.title).length)[0];
-    if (x) yield {u: x.image, s: h.replace('www.', ''), l: `https://${h}${x.url || ''}`};
+    const x = (await rayon(h, q, vite())).filter(y => !PAS_FLACON.test(y.title) && colle(y.title + ' ' + y.vendor)).sort((a, b) => mots(a.title).length - mots(b.title).length)[0];
+    if (x) yield {u: x.image, s: h.replace('www.', ''), l: `https://${h}${x.url}`};
   }
   const o = await fetch('https://world.openbeautyfacts.org/cgi/search.pl?json=1&page_size=8&fields=code,product_name,brands,image_front_url&search_terms=' + encodeURIComponent(p.name + ' ' + (maison[0] || '')), {signal: AbortSignal.timeout(12000)}).then(r => r.json()).catch(() => ({}));
   const b = (o.products || []).filter(x => x.image_front_url && colle(x.product_name + ' ' + x.brands) && !HORS.test(x.product_name)).sort((x, y) => mots(x.product_name).length - mots(y.product_name).length)[0];
   if (b) yield {u: b.image_front_url, s: 'Open Beauty Facts', l: 'https://world.openbeautyfacts.org/product/' + b.code};
+  if (!complet) return;
   const t = (await prixBoutique(p).catch(() => ({l: []}))).l.find(x => x.img);
   if (t) yield {u: new URL(t.img).searchParams.get('url') || t.img, s: 'Tendance Parfums', l: t.u};
   /* dernier recours : le Nez cherche une page produit sur tout le web */
@@ -79,26 +109,33 @@ async function telecharger(u) {
   return r.blob();
 }
 const enVol = new Map();
-function photoBoutique(p) {
-  const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : '');
-  if (!enVol.has(k)) enVol.set(k, (async () => {
-    const c = await idb.get('im2:' + k).catch(() => null);
+let vign = 0; const attente = [];
+function photoBoutique(p, complet = true) {
+  const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : ''), kv = k + (complet ? '' : '~');
+  if (!enVol.has(kv)) enVol.set(kv, (async () => {
+    const c = await idb.get('im3:' + k).catch(() => null);
     if (c && Date.now() - c.t < (c.d ? 120 : 5) * JOUR) return c.d ? c : null;
     if (!navigator.onLine) return null;
+    /* trois vignettes à la fois, dans l'ordre de la liste */
+    if (!complet) { if (vign >= 3) await new Promise(r => attente.push(r)); vign++; }
+    try {
     /* un flacon seul, debout, sur fond blanc gagne ; boîte, affiche ou mise en scène ne servent qu'à défaut */
-    const l = [], pts = x => (x.coupe ? 2 : 0) + (x.haut ? 1 : 0);
-    for await (const f of pistes(p)) {
+    const r0 = ratees, l = [], pts = x => (x.coupe ? 2 : 0) + (x.haut ? 1 : 0);
+    for await (const f of pistes(p, complet)) {
       const i = await telecharger(f.u).then(b => detourer(b)).catch(() => null);
       if (i) l.push({...f, ...i});
-      if (!saut && i && pts(i) === 3) break;
+      if (!saut && i && (pts(i) === 3 || (!complet && i.coupe))) break;
       if (l.length >= 4) break;
     }
     l.sort((a, b) => pts(b) - pts(a));
     const v = l[saut % (l.length || 1)] || {};
-    await idb.set('im2:' + k, {t: Date.now(), ...v}).catch(() => {});
+    /* une panne de réseau ne doit pas être retenue comme « pas de photo » */
+    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im3:' + k, {t: Date.now(), ...v}).catch(() => {});
+    if (!v.d && ratees !== r0) enVol.delete(kv);
     return v.d ? v : null;
-  })().catch(() => { enVol.delete(k); return null; }));
-  return enVol.get(k);
+    } finally { if (!complet) { vign--; attente.shift()?.(); } }
+  })().catch(() => { enVol.delete(kv); return null; }));
+  return enVol.get(kv);
 }
 /* adresse d'une image, ou d'une fiche produit : pour les parfums de niche */
 async function imageDepuis(u) {
@@ -116,6 +153,6 @@ const guetter = racine => racine.querySelectorAll('.vis:not([data-vu])').forEach
 async function habiller(v) {
   const p = parId(v.dataset.id) || {name: v.dataset.n, house: v.dataset.h, page: v.dataset.p};
   const poser = (src, cl) => { const i = new Image(); i.alt = ''; i.className = cl; i.onload = () => { if (v.isConnected) v.replaceChildren(i); }; i.src = src; };
-  const b = p.photoMoi ? null : await photoBoutique(p); if (b) return poser(b.d, b.coupe ? 'coupe' : 'photo');
+  const b = p.photoMoi ? null : await photoBoutique(p, !!p.id); if (b) return poser(b.d, b.coupe ? 'coupe' : 'photo');
   const d = p.photoAt && await photoDe(p); if (d) poser(d, p.photoCoupe ? 'coupe' : 'photo');
 }
