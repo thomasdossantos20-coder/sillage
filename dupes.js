@@ -15,7 +15,7 @@ const DUPES = [
   {o:["Angels' Share",'Kilian'], d:['Mashrabya','Lattafa'], p:1, t:'Même famille cannelle et vanille, avec un fond de tabac fumé et de caramel plus marqué.', s:'https://www.scento.com/blog/best-kilian-angels-share-dupes'},
 
   // Dior, La Collection Privée
-  {o:['Rouge Trafalgar','Dior'], d:['Rouge Écarlate','Marché des Fragrances'], p:2, t:'Mêmes fruits rouges, cassis, pamplemousse et patchouli annoncés, mais la ressemblance vient surtout du vendeur.', s:'https://marchedesfragrances.com/en/products/rouge-ecarlate'},
+  {o:['Rouge Trafalgar','Dior'], d:['Rouge Écarlate','Marché des Fragrances'], p:2, t:'Mêmes fruits rouges, cassis, pamplemousse et patchouli annoncés, mais c’est surtout le vendeur qui parle de ressemblance.', s:'https://marchedesfragrances.com/en/products/rouge-ecarlate'},
   {o:['Rouge Trafalgar','Dior'], d:['Stunningly Venice','Zara'], p:1, t:'Même départ de fruits rouges acidulés, puis un fond de myrrhe plus balsamique et fumé.', s:'https://10fragrances.com/perfumes-similar-to-rouge-trafalgar-dior/'},
   {o:['Gris Dior','Dior'], d:['Grise','Maison Alhambra'], p:3, t:'Même chypré rose et mousse, jugé très proche, mais parfois plus synthétique. Aussi vendu « Gray Ash ».', s:'https://dupology.org/fragrance/dior-gris-dior'},
   {o:['Gris Dior','Dior'], d:['Gris Magique','Collection Privée Paris'], p:1, t:'Vendu comme inspiré de Gris Dior : rose, violette et mousse de chêne, sans comparatif indépendant.', s:'https://daliali.fr/en/products/gris-magique-collection-privee-paris-50ml'},
@@ -51,7 +51,7 @@ const DUPES = [
   {o:['Sauvage Elixir','Dior'], d:['Asad','Lattafa'], p:2, t:"Même densité épicée et boisée du soir, mais Asad mise sur l'ananas, le tabac et la vanille.", s:'https://sensabeauty.com/blogs/knowledge-hub/dior-sauvage-dupes'},
 
   // Jean Paul Gaultier
-  {o:['Le Male Elixir','Jean Paul Gaultier'], d:['Club de Nuit Lionheart Man','Armaf'], p:3, t:"Les sept notes de l'original, miel et tabac compris ; l'écart tient à la puissance et aux matières.", s:'https://fragnatique.app/perfume-dupes/le-male-elixir'},
+  {o:['Le Male Elixir','Jean Paul Gaultier'], d:['Club de Nuit Lionheart Man','Armaf'], p:2, t:"Les sept notes de l'original, miel et tabac compris ; l'écart tient à la puissance et aux matières.", s:'https://fragnatique.app/perfume-dupes/le-male-elixir'},
   {o:['Le Male Elixir','Jean Paul Gaultier'], d:['The Kingdom','Lattafa'], p:2, t:'Même lavande, menthe, vanille, tonka et tabac, mais sans miel : moins sucré et plus mentholé.', s:'https://fragnatique.app/perfume-dupes/le-male-elixir'},
   {o:['Ultra Male','Jean Paul Gaultier'], d:['9 PM','Afnan'], p:2, t:"Même lavande, cannelle et vanille ambrée, avec la pomme à la place de la poire.", s:'https://fragnatique.app/perfume-dupes/ultra-male'},
   {o:['Ultra Male','Jean Paul Gaultier'], d:['Ramz Silver','Lattafa'], p:2, t:'Garde la poire, la lavande et la menthe, en moins sucré et plus boisé.', s:'https://fragnatique.app/perfume-dupes/ultra-male'},
@@ -72,7 +72,6 @@ const DUPES = [
   {o:['Oud for Greatness','Initio'], d:["Bade'e Al Oud Oud for Glory",'Lattafa'], p:3, t:'Même safran, épices et oud fumé, un peu plus sucré au départ et moins raffiné ensuite.', s:'https://oudandember.com/dupes/oud-for-greatness-dupes'},
   {o:['Oud for Greatness','Initio'], d:['Supremacy in Oud','Afnan'], p:3, t:'Profil oud très proche et longue tenue, avec une ouverture plus douce et moins vive.', s:'https://www.scento.com/blog/best-oud-for-greatness-dupes-cheaper-picks'},
   {o:['Side Effect','Initio'], d:['After Effect','French Avenue'], p:3, t:'Même rhum, tabac, vanille et cannelle, avec un départ alcoolisé et un tabac plus sucré.', s:'https://scentclones.com/best-initio-dupes/'},
-  {o:['Side Effect','Initio'], d:["Bade'e Al Oud Amethyst Fusion",'Lattafa'], p:1, t:'Accord rhum-vanille similaire, mais plus léger et caramélisé, sans tabac ni fumée.', s:'https://tryparfums.com/blogs/fragrance-guide/initio-side-effect-dupes'},
 
   // Louis Vuitton
   {o:['Imagination','Louis Vuitton'], d:['Art of Arabia I','Lattafa'], p:2, t:"Départ presque impossible à distinguer, puis un thé plus sombre et un fond qui s'efface plus vite.", s:'https://tonkava.com/dupes/louis-vuitton-imagination'},

@@ -2,7 +2,7 @@
    Tout se calcule sur l'appareil ; Gemini ne fait qu'affiner. */
 'use strict';
 
-const poUi = {onglet: 'sortir', occ: '', quand: '', lieu: '', touche: false, non: new Set(), pose: '', recit: '', saisi: 0, ia: null, nIa: 0, a: '', b: '', nez: {}, mois: '', jour: '', h: 'jour', meteoVue: 0};
+const poUi = {onglet: 'sortir', occ: '', quand: '', lieu: '', touche: false, toucheT: 0, occTouche: false, lieuTouche: false, regle: false, non: new Set(), pose: '', recit: '', saisi: 0, ia: null, nIa: 0, a: '', b: '', nez: {}, mois: '', jour: '', h: 'jour', meteoVue: 0};
 const PO_QUAND = {maintenant: 'Maintenant', soir: 'Ce soir', demain: 'Demain', demainsoir: 'Demain soir'};
 const PO_QUAND_TEXTE = {maintenant: 'maintenant', soir: 'ce soir', demain: 'demain', demainsoir: 'demain soir'};
 /* ce qu'un parfum projette, de 0 (transparent) à 3 (remplit la pièce) : une estimation par famille */
@@ -11,21 +11,22 @@ const PO_PLUS = {agrumes: 'vif', fruite: 'fruité', vert: 'vert', floral: 'fleur
 /* ce que chaque famille apporte : de près, au milieu du monde, quand il faut rester discret */
 const PO_EFFET = {
   agrumes: ['frais et net, jamais envahissant', 'un départ vif qui change des parfums lourds', 'frais et net, facile pour les voisins'],
-  fruite: ['un fruit juteux, gai sans être sérieux', 'un fruité gai qui ressort bien au milieu du monde', 'un fruité simple et de bonne humeur'],
+  fruite: ['un fruit juteux, gai sans être sérieux', 'un fruité gai, qui se remarque même quand il y a du monde', 'un fruité simple et de bonne humeur'],
   vert: ['un côté végétal, calme', 'un côté végétal qui change des parfums sucrés', 'un côté végétal, sobre'],
   floral: ['doux et soigné, on s’en approche volontiers', 'habillé, sans en faire trop', 'propre et poli, ça reste près de toi'],
   fleurblanche: ['une fleur crémeuse, jolie de près', 'une fleur solaire qui a de la présence', 'une fleur crémeuse, à garder légère'],
   poudre: ['doux comme du maquillage, à sentir de près', 'poudré et élégant, bien avec une tenue habillée', 'un poudré calme et soigné'],
   epice: ['une chaleur épicée qui donne envie de se rapprocher', 'ça pique et ça réchauffe, on te remarque', 'une pointe épicée, à garder légère'],
-  bois: ['un bois doux et rassurant', 'un bois sec, net au milieu du monde', 'un fond boisé, sobre et sérieux'],
+  bois: ['un bois doux et rassurant', 'un bois sec et net', 'un fond boisé, sobre et sérieux'],
   cuirfume: ['un cuir sombre, à doser pour la table', 'un cuir qui a du caractère', 'un cuir sec, à garder très léger'],
   ambre: ['une chaleur ronde, agréable de près', 'une chaleur résineuse qu’on remarque', 'chaud et doux, à garder léger'],
   gourmand: ['un sucré chaud, qu’on a envie de sentir de près', 'un sucré généreux, à l’aise en soirée', 'sucré et réconfortant, à garder léger'],
   musc: ['une odeur de peau propre', 'un fond propre qui ne fatigue personne', 'une odeur de linge propre'],
-  marin: ['un air marin, léger', 'un air marin, frais au milieu du monde', 'un air de mer, transparent'],
+  marin: ['un air marin, léger', 'un air marin, frais et léger', 'un air de mer, transparent'],
   oud: ['un bois sombre et résineux, à petite dose', 'un bois sombre qui a du caractère', 'un bois puissant, une touche suffit']
 };
 const PO_CONTEXTE = {rendezvous: 0, famille: 0, amis: 1, ceremonie: 1};
+const PO_COURT = {rendezvous: 'Rendez-vous', amis: 'Amis', famille: 'Famille', bureau: 'Bureau, cours', tranquille: 'Tranquille', ceremonie: 'Cérémonie', entretien: 'Entretien', voyage: 'Transports', sport: 'Sport'};
 const PO_POUR = {rendezvous: 'un rendez-vous', amis: 'une soirée entre amis', bureau: 'le bureau ou les cours', famille: 'un dîner en famille', sport: 'le sport', tranquille: 'une journée tranquille', entretien: 'un entretien', ceremonie: 'une cérémonie', voyage: 'les transports'};
 const PO_OU = {
   rendezvous: ['à la base du cou', 'sur la poitrine', 'sur un poignet', 'derrière une oreille'],
@@ -61,8 +62,11 @@ function poForce(p) {
 /* les vraies notes du flacon qui font cette famille, les plus marquées d'abord */
 function poNotes(p, f, n = 3) {
   const v = vecteur(p), poids = k => v[k] - (PO_TECHNIQUES.has(k) ? 2 : 0);
-  return Object.keys(v).filter(k => noteInfo(k).f === f).sort((a, b) => poids(b) - poids(a)).slice(0, n).map(k => bas(nomNote(k)));
+  const l = Object.keys(v).filter(k => noteInfo(k).f === f).sort((a, b) => poids(b) - poids(a)), simples = l.filter(k => !PO_TECHNIQUES.has(k));
+  return (simples.length ? simples : l).slice(0, n).map(k => bas(nomNote(k)));
 }
+/* une molécule seule ne suffit pas à décrire une famille : l'ambroxan est rangé avec l'ambre mais sent le propre */
+const poParlant = (p, f) => toutes(p).some(x => { const k = canon(x); return noteInfo(k).f === f && !PO_TECHNIQUES.has(k); });
 const poSaisons = p => liste((p.seasons || []).filter(s => SAISONS[s]).map(s => bas(SAISONS[s])));
 const poEnSaison = s => s === 'spring' ? 'au printemps' : 'en ' + bas(SAISONS[s]);
 
@@ -74,18 +78,24 @@ function poDefaut(d = new Date()) {
 }
 /* dernier retour donné sur un port, s'il y en a un */
 const poRetourDe = (p, k) => portsDe(p).filter(j => j.p === p.id && j[k]).pop()?.[k] || 0;
+/* ce que ta peau a appris à l'appli : après un « trop fort », un spray de moins que ce jour-là, jusqu'à preuve du contraire */
+function poPlafond(p) {
+  let c = null;
+  for (const j of portsDe(p)) if (j.p === p.id) { const n = j.sprays || 2; if (j.fort > 0) c = Math.max(1, Math.min(c ?? 9, n - 1)); else if (j.fort < 0 && c != null && n > c) c = n; }
+  return c;
+}
 function poSprays(p, {occ, lieu}, temp) {
   const o = OCCASIONS[occ], plancher = occ === 'sport' || occ === 'voyage' ? 0 : 1; let [a, b] = o.sprays, d = poConc(p);
   if (temp != null && temp > 25) d--;
   if (temp != null && temp < 10 && lieu === 'dehors') d++;
-  if (poRetourDe(p, 'fort') > 0) d--;
   /* un parfum très puissant n'a pas besoin de la dose de fête */
-  if (poForce(p) >= 1.9 && b + d > 3) d--;
+  if (poForce(p) >= 1.9) while (b + d > 3) d--;
   /* sport et transports : zéro ou un spray, jamais plus, quelle que soit la concentration */
   if (!plancher) return [0, temp != null && temp > 25 && d < 0 ? 0 : 1];
   /* 2 au plus quand il faut rester discret ou pour un extrait, 4 sinon */
   const max = o.sillage === 1 || /extrait/.test(plat(p.conc)) ? 2 : 4;
-  a = Math.max(1, Math.min(max, a + d)); b = Math.max(a, Math.min(max, b + d));
+  const appris = poPlafond(p) ?? 9;
+  a = Math.max(1, Math.min(max, appris, a + d)); b = Math.max(a, Math.min(max, appris, b + d));
   return lieu === 'dedans' ? [a, a] : [a, b];
 }
 function choisir({occ, quand, lieu, m}) {
@@ -102,34 +112,38 @@ function choisir({occ, quand, lieu, m}) {
     /* 2. le temps : la chaleur pousse les parfums lourds, le froid éteint les légers */
     if (temp >= 22) fit -= (force - 1.25) * (temp - 18) / 9; else if (temp <= 10) fit += (force - 1.3) * .6;
     const enSaison = (p.seasons || []).includes(s);
-    if (p.seasons?.length) fit += enSaison ? .4 : -.4;
+    /* pas de marche brutale entre deux saisons : on regarde aussi un peu plus chaud et un peu plus froid */
+    if (p.seasons?.length) fit += (t ? [-1.5, 0, 1.5] : [0]).reduce((a, e, _, l) => a + (p.seasons.includes(saisonDe(t && {temp: temp + e})) ? .4 : -.4) / l.length, 0);
     if (p.hours?.length) fit += p.hours.some(h => soir ? h !== 'day' : h === 'day') ? (!soir && p.hours.length === 1 ? .6 : .25) : -.35;
     /* 3. toi : avis, retours, ports récents */
     const fort = poRetourDe(p, 'fort') > 0, tenue = poRetourDe(p, 'tenue'), compl = portsDe(p).filter(j => j.p === p.id && j.compl).length, refus = poRefus(p);
     if (fort && lieu === 'dedans') fit -= .8;
     if (refus.length) fit -= 1.6 + .4 * refus.length;
-    if (occ === 'ceremonie') fit += .2 * tenue;
+    if (occ === 'ceremonie') fit += .2 * tenue; else if (tenue < 0 && (occ === 'bureau' || occ === 'amis')) fit -= .3;
     const ecart = Math.min(...(p.worn || []).map(d => poEcart(jour, d)).filter(n => n >= 0), 999);
-    const x = fit + [0, -2.6, -.9, .2, .6, 1][p.rating || 0] + Math.min(.4, .2 * compl) - (ecart === 0 ? 1.2 : ecart === 1 ? 1 : ecart <= 3 ? .5 : ecart <= 7 ? .15 : 0) + (occ === 'entretien' && p.worn?.length ? .3 : 0);
+    const semaine = (p.worn || []).filter(d => { const n = poEcart(jour, d); return n >= 0 && n <= 7; }).length;
+    const x = fit - .25 * semaine + [0, -2.6, -.9, .2, .6, 1][p.rating || 0] + Math.min(.4, .2 * compl) - (ecart === 0 ? 1.2 : ecart === 1 ? 1 : ecart <= 3 ? .5 : ecart <= 7 ? .15 : 0) + (occ === 'entretien' && p.worn?.length ? .3 : 0);
 
     /* on ne décrit un flacon que par ce qui pèse vraiment dedans : 20 % au moins, sinon sa dominante.
        La première phrase sert de raison, les autres évitent de se répéter dans le plan B */
-    const dom = Object.keys(F)[0], utiles = apport.filter(([f, y]) => F[f] >= .2 && y > .04 && poNotes(p, f).length).map(x => x[0]), dites = utiles.length ? utiles : dom && poNotes(p, dom).length ? [dom] : [];
-    const dits = dites.map(f => { const n = poMaj(liste(poNotes(p, f))); return [f, `${n} : ${PO_EFFET[f][ctx]}${F[dom] >= 1.5 * F[f] ? `, derrière ${dom === 'oud' ? 'un oud' : `un côté ${PO_PLUS[dom]}`} plus marqué` : ''}.`, n]; });
+    const dom = Object.keys(F)[0], utiles = apport.filter(([f, y]) => F[f] >= .2 && y > .04 && poParlant(p, f)).map(x => x[0]), dites = utiles.length ? utiles : dom && poNotes(p, dom).length ? [dom] : [];
+    const dits = dites.map(f => { const n = poMaj(liste(poNotes(p, f))); return [f, `${n} : ${PO_EFFET[f][ctx]}${F[dom] >= 1.5 * F[f] ? `. Il a aussi ${dom === 'oud' ? 'un oud' : `un côté ${PO_PLUS[dom]}`} plus marqué` : ''}.`, n]; });
     if (dits.length) raisons.push(dits[0][1]);
     else if (connu) raisons.push(`Côté ${bas(FAMILLES[dom].n)} : ${PO_EFFET[dom][ctx]}.${toutes(p).length ? '' : ' Ses notes précises manquent.'}`);
     else raisons.push('Je ne connais pas ses notes, je le propose au hasard.');
     if (t && temp >= 22) (force < 1.45 ? raisons : mais).push(force < 1.45 ? (poFond(p) < .12 && hacher(p.id + occ) % 2 ? `Avec ${temp} °C, mieux vaut éviter l'ambre et le très sucré : lui n’en a presque pas.` : `Avec ${temp} °C, son côté ${PO_PLUS[Object.keys(F)[0]]} reste léger, là où un parfum très sucré pèserait vite.`) : `Avec ${temp} °C, il peut devenir pesant.`);
     else if (temp >= 22 && force >= 1.45) mais.push('S’il fait chaud, il peut devenir pesant.');
     else if (t && temp <= 10) {
-      if (force >= 1.8) raisons.push(lieu === 'dehors' ? `Avec ${temp} °C dehors, il faut une odeur chaude comme celle-ci pour qu'on la sente.` : `${poMaj(il)} ${temp} °C dehors : son côté ${PO_PLUS[Object.keys(F)[0]]} réchauffe.`);
+      if (force >= 1.8) raisons.push(lieu === 'dehors' ? `Avec ${temp} °C dehors, une odeur légère se sent peu. Celle-ci est plus chaude.` : `${poMaj(il)} ${temp} °C dehors : son côté ${PO_PLUS[Object.keys(F)[0]]} réchauffe.`);
       else if (enSaison) raisons.push(`Sa fiche le conseille ${poEnSaison(s)}, et il reste assez discret.`);
     } else if (enSaison) raisons.push(t ? `${poMaj(il)} ${temp} °C, un temps ${({spring: 'de printemps', summer: 'd’été', autumn: 'd’automne', winter: 'd’hiver'})[s]} : c’est une saison que sa fiche conseille.` : `Sa fiche le conseille ${poEnSaison(s)}.`);
     if (p.seasons?.length && !enSaison) mais.push(`Il est plutôt fait pour ${liste(p.seasons.filter(k => SAISONS[k]).map(k => ({spring: 'le printemps', summer: 'l’été', autumn: 'l’automne', winter: 'l’hiver'})[k]))}.`);
     if (p.rating >= 4) raisons.push(`Tu l'as noté ${p.rating} sur 5.`);
     if (compl) raisons.push('On t’a déjà fait un compliment avec.');
     if (tenue > 0 && ['ceremonie', 'bureau', 'amis'].includes(occ)) raisons.push('Il avait bien tenu la dernière fois.');
-    if (fort) mais.unshift('Tu l’avais trouvé trop fort : un spray de moins.');
+    const appris = poPlafond(p);
+    if (tenue < 0) mais.unshift('Il n’avait pas tenu la dernière fois : mets de la crème sans parfum avant, ou un spray sur ton haut.');
+    if (appris != null && occ !== 'sport' && occ !== 'voyage') mais.unshift(`Tu l’avais trouvé trop fort : chez toi, ${appris} spray${appris > 1 ? 's' : ''} au plus.`);
     if (refus.length) mais.unshift(`Il contient une note que tu n’aimes pas : ${liste(refus.map(k => bas(nomNote(k))))}.`);
     if (p.rating && p.rating <= 2) mais.unshift('Tu ne l’aimes pas beaucoup.');
     if (occ === 'entretien' && !p.worn?.length) mais.push('Tu ne l’as jamais noté comme porté : essaie-le un autre jour avant.');
@@ -163,13 +177,22 @@ function poDosage(s, occ) {
 /* ---------- je sors : l'affichage ---------- */
 const poBoutons = (k, o, val, nom) => `<div class="onglets large" role="group" aria-label="${nom}">${Object.entries(o).map(([v, l]) => `<button type="button" data-a="po-choix" data-k="${k}" data-v="${v}" aria-pressed="${val === v}">${l}</button>`).join('')}</div>`;
 function poPrevu() { const v = poMemoire.lire('sg_prevu'); return v && v.d >= jourPort() && parId(v.id)?.list === 'col' ? v : null; }
-function poSortir() {
+/* le moment visé, pour deviner l'occasion : « ce soir » demandé un lundi matin n'est pas le bureau */
+function poDate(quand) { const d = new Date(now() + (poDemain(quand) ? JOUR : 0)); if (quand !== 'maintenant') d.setHours(quand === 'demain' ? 13 : 20, 0); return d; }
+/* un choix fait hier ne vaut plus aujourd'hui, même si l'appli est restée ouverte */
+function poRegler() {
+  if (poUi.touche && now() - poUi.toucheT > 4 * 36e5) { poUi.touche = poUi.occTouche = poUi.lieuTouche = false; poUi.pose = ''; poUi.non.clear(); }
   if (!poUi.touche) { const v = poPrevu(), d = poDefaut(); Object.assign(poUi, d, v && v.d === jourPort() && (v.h === 'soir') === poSoir(d.quand) && OCCASIONS[v.occ] ? {occ: v.occ} : {}); }
+}
+const poOrdre = quand => { const u = poDefaut(poDate(quand)).occ; return [u, ...Object.keys(PO_COURT).filter(k => k !== u)]; };
+const poPuces = l => l.map(k => `<button type="button" data-a="po-choix" data-k="occ" data-v="${k}" aria-pressed="${poUi.occ === k}">${PO_COURT[k]}</button>`).join('');
+function poSortir() {
+  poRegler();
   const {occ, quand, lieu} = poUi, m = ui.meteo, t = m ? meteoA(m, quand) : null;
-  return `<div class="po-choix"><div class="puces" role="group" aria-label="Occasion" id="po-occ">${Object.entries(OCCASIONS).map(([k, o]) => `<button type="button" data-a="po-choix" data-k="occ" data-v="${k}" aria-pressed="${occ === k}">${esc(o.nom)}</button>`).join('')}</div>
-      ${poBoutons('quand', PO_QUAND, quand, 'Quand')}${poBoutons('lieu', {dedans: 'Dedans', dehors: 'Dehors'}, lieu, 'Où')}</div>
-    <p class="def">${t ? `${quand === 'maintenant' ? 'Il fait' : `${poMaj(PO_QUAND_TEXTE[quand])}, il fera`} ${t.temp} °C à ${esc(S.lieu)}${t.pluie ? (quand === 'maintenant' ? ', il pleut' : ', pluie probable') : ''}. ` : poUi.meteoVue ? 'Météo indisponible : je me fie à la saison. ' : ''}${esc(OCCASIONS[occ].conseil)}</p>
-    <div id="po-res">${poResultat()}</div>${poRecit()}`;
+  return `<div class="po-choix"><div class="puces" role="group" aria-label="Occasion" id="po-occ">${poPuces(poOrdre(quand))}</div>
+      <button type="button" class="po-moment" data-a="po-changer" aria-expanded="${poUi.regle}"><span>${PO_QUAND[quand]}, ${lieu}${t ? `, ${t.temp} °C${t.pluie ? (quand === 'maintenant' ? ', il pleut' : ', pluie probable') : ''}` : poUi.meteoVue ? ', météo indisponible' : ''}</span><b>${poUi.regle ? 'Fermer' : 'Changer'}</b></button>
+      ${poUi.regle ? poBoutons('quand', PO_QUAND, quand, 'Quand') + poBoutons('lieu', {dedans: 'Dedans', dehors: 'Dehors'}, lieu, 'Où') : ''}</div>
+    <div id="po-res">${poResultat()}</div><p class="def po-conseil">${esc(OCCASIONS[occ].conseil)}</p>${poRecit()}`;
 }
 function poResultat() {
   const {occ, quand, lieu} = poUi, soir = poSoir(quand), h = soir ? 'soir' : 'jour', d = poJourDe(quand);
@@ -182,7 +205,7 @@ function poResultat() {
   if (!l.length) return `<p class="note-vide">Tu as écarté tous tes flacons. Ne rien mettre, c’est bien aussi.</p>${reprise}`;
   const {un, b, autre} = poTrio(l), prevu = poPrevu(), futur = poDemain(quand);
   const franc = !tous.some(c => c.ok), bouton = (c, k) => futur
-    ? `<button class="${k}" data-a="po-prevoir" data-id="${esc(c.p.id)}" aria-pressed="${!!prevu && prevu.id === c.p.id && prevu.d === d && prevu.h === h}">${prevu && prevu.id === c.p.id && prevu.d === d && prevu.h === h ? 'C’est prévu (annuler)' : 'Prévu'}</button>`
+    ? `<button class="${k}" data-a="po-prevoir" data-id="${esc(c.p.id)}" aria-pressed="${!!prevu && prevu.id === c.p.id && prevu.d === d && prevu.h === h}">${prevu && prevu.id === c.p.id && prevu.d === d && prevu.h === h ? 'C’est prévu (annuler)' : 'Je le prévois'}</button>`
     : `<button class="${k}" data-a="po-porte" data-id="${esc(c.p.id)}" data-n="${poNb(c.sprays)}" data-occ="${occ}">Je le porte</button>`;
   const rappel = !futur && prevu && prevu.d === d && prevu.h === h ? `<p class="po-rappel">Tu avais prévu <b>${esc(parId(prevu.id).name)}</b> pour ${soir ? 'ce soir' : 'aujourd’hui'}. <button class="b" data-a="po-porte" data-id="${esc(prevu.id)}" data-n="${poNb(poSprays(parId(prevu.id), poUi, ui.meteo ? meteoA(ui.meteo, quand).temp : null))}" data-occ="${occ}">Je le porte</button></p>` : '';
   const pq = c => [...c.raisons.slice(0, 2), ...c.mais.slice(0, 1)].join(' ');
@@ -197,7 +220,7 @@ function poResultat() {
   const ligne = (c, titre, texte) => `<li class="po-alt"><button class="ligne" data-a="fiche" data-id="${esc(c.p.id)}">${visuel(c.p)}<span><small><b>${titre}</b></small><strong>${esc(c.p.name)}</strong><small>${esc(texte)}${c.chaud && c.mais[0] ? ' ' + esc(c.mais[0]) : ''} ${esc(poMaj(poCombien(c.sprays)))}.</small></span></button>${bouton(c, 'b')}</li>`;
   const faible = !un.ok ? '<p>Ce n’est pas idéal pour l’occasion, mais c’est ce qui reste de mieux.</p>' : '';
   return `${rappel}${poHeros(un.p, `Pour ${PO_POUR[occ]}, ${PO_QUAND_TEXTE[quand]}`, `<p>${esc(pq(un))}</p>${faible}<p class="po-dose">${esc(poDosage(un.sprays, occ))}</p>`, bouton(un, 'b plein') + `<button class="b" data-a="po-non" data-id="${esc(un.p.id)}">Pas envie</button>`)}
-    ${b || autre ? `<ul class="lignes po-alts">${b ? ligne(b, 'Plan B', `${dit(b)} ${poContraste(b.p, un.p)}`) : ''}${autre ? ligne(autre, 'Pour changer', `${dit(autre)} ${poOubli(autre) ? (autre.p.worn?.length ? `Pas porté depuis le ${dateFR(autre.p.worn[autre.p.worn.length - 1] + 'T12:00')}.` : 'Tu ne l’as pas encore noté comme porté.') : poContraste(autre.p, un.p)}`) : ''}</ul>` : ''}${reprise}`;
+    ${b || autre ? `<ul class="lignes po-alts">${b ? ligne(b, 'Plan B', `${dit(b)} ${poContraste(b.p, un.p)}`) : ''}${autre ? ligne(autre, 'Pour changer', `${dit(autre)} ${poOubli(autre) ? (autre.p.worn?.length ? `Pas porté depuis le ${dateFR(autre.p.worn[autre.p.worn.length - 1] + 'T12:00')}.` : 'Il n’est pas encore dans ton carnet.') : poContraste(autre.p, un.p)}`) : ''}</ul>` : ''}${reprise}`;
 }
 const poHeros = (p, titre, corps, boutons) => `<section class="jour po-heros"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${visuel(p)}</button><div><h2>${titre}</h2><p class="gros">${esc(p.name)}</p>${corps}<div class="rang">${boutons}</div></div></section>`;
 
@@ -205,7 +228,7 @@ const poHeros = (p, titre, corps, boutons) => `<section class="jour po-heros"><b
 function poRecit() {
   return `<section class="po-recit"><h2>Raconte ta sortie</h2>${S.geminiKey ? `<p class="def">Quelques mots suffisent : où, avec qui, l’ambiance. Le Nez choisit parmi tes flacons.</p>
     <form data-f="po-recit"><textarea name="t" rows="2" data-c="po-recit" aria-label="Raconte ta sortie" placeholder="Anniversaire dans un bar, il y aura du monde">${esc(poUi.recit)}</textarea><button class="b plein"${poUi.ia?.charge ? ' disabled' : ''}>Demander au Nez</button></form>`
-    : '<p class="def">Ici, tu pourras écrire « anniversaire dans un bar, il y aura du monde » et le Nez choisira parmi tes flacons. Il faut une clé Gemini, gratuite : le lien pour la créer est dans les réglages. Le choix au-dessus marche sans.</p><button class="b" data-a="reglages">Mettre ma clé</button>'}
+    : '<p class="def">Écris « anniversaire dans un bar, il y aura du monde » et l’IA choisit parmi tes flacons. Il faut une clé Gemini, gratuite.</p><button class="b" data-a="reglages">Mettre ma clé</button>'}
     <div id="po-ia" aria-live="polite">${poIa()}</div></section>`;
 }
 function poIa() {
@@ -213,7 +236,7 @@ function poIa() {
   if (r.charge) return '<p class="charge">Le Nez regarde tes flacons…</p>';
   if (r.err) return `<p class="err">${esc(r.err)}</p><p class="def">Le choix du haut reste valable.</p>`;
   const futur = poDemain(r.quand), s = r.sup && [parId(r.sup.base), parId(r.sup.accent)];
-  return `<ul class="lignes po-alts">${r.choix.map(c => { const p = parId(c.id); return p ? `<li class="po-alt"><button class="ligne" data-a="fiche" data-id="${esc(p.id)}">${visuel(p)}<span><strong>${esc(p.name)}</strong><small>${esc(c.pourquoi)}</small><small>${c.sprays} spray${c.sprays > 1 ? 's' : ''}${c.ou ? ' : ' + esc(c.ou) : ''}</small></span></button>${futur ? `<button class="b" data-a="po-prevoir" data-id="${esc(p.id)}" data-q="${esc(r.quand)}">Prévu</button>` : `<button class="b" data-a="po-porte" data-id="${esc(p.id)}" data-n="${c.sprays}" data-occ="${esc(r.occ)}" data-q="${esc(r.quand)}">Je le porte</button>`}</li>` : ''; }).join('')}</ul>
+  return `<ul class="lignes po-alts">${r.choix.map(c => { const p = parId(c.id); return p ? `<li class="po-alt"><button class="ligne" data-a="fiche" data-id="${esc(p.id)}">${visuel(p)}<span><strong>${esc(p.name)}</strong><small>${esc(c.pourquoi)}</small><small>${c.sprays} spray${c.sprays > 1 ? 's' : ''}${c.ou ? ' : ' + esc(c.ou) : ''}</small></span></button>${futur ? `<button class="b" data-a="po-prevoir" data-id="${esc(p.id)}" data-q="${esc(r.quand)}">Je le prévois</button>` : `<button class="b" data-a="po-porte" data-id="${esc(p.id)}" data-n="${c.sprays}" data-occ="${esc(r.occ)}" data-q="${esc(r.quand)}">Je le porte</button>`}</li>` : ''; }).join('')}</ul>
     ${s?.[0] && s[1] ? `<p><b>À superposer, si tu veux :</b> ${esc(s[0].name)} d’abord, puis une touche de ${esc(s[1].name)}. ${esc(r.sup.pourquoi)} <button class="lien" data-a="po-paire" data-x="${esc(s[0].id)}" data-y="${esc(s[1].id)}">Voir la paire</button></p>` : ''}${r.conseil ? `<div class="lui">${texteIA(r.conseil)}</div>` : ''}`;
 }
 /* le Nez peut inventer : on ne garde que ce qui est vraiment sur l'étagère */
@@ -316,14 +339,14 @@ function poPourquoi(q, vus = new Set()) {
   else if (non) dit.push('Rien ne les relie vraiment : leurs familles s’ignorent, le résultat risque d’être brouillon.');
   if (c) vus.add(c.r);
   const pont = q.pont.filter(k => NOTES[k] && !PO_TECHNIQUES.has(k)).slice(0, 2).map(k => bas(nomNote(k)));
-  if (pont.length && !non) dit.push(`${pont.length > 1 ? 'Notes communes' : 'Note commune'} : ${liste(pont)}, ça fait le lien.`);
+  if (pont.length && !non) dit.push(`${pont.length > 1 ? 'Notes communes' : 'Note commune'} : ${liste(pont)}.`);
   if (q.refus.length) dit.push(`Attention, il y a une note que tu n’aimes pas : ${liste(q.refus.map(k => bas(nomNote(k))))}.`);
   return dit.join(' ');
 }
 const poSpraysDe = (n, p) => `${n} spray${n > 1 ? 's' : ''} ${de(p.name)}`;
 function poEtapes(q) {
   const {un, deux, dose, separer} = q;
-  return `<ol class="po-etapes"><li>${esc(poMaj(poSpraysDe(dose[0], un)))} sur la poitrine${dose[0] === 1 && q.fort1 ? ', un seul : c’est le plus puissant' : ', le plus présent des deux'}.</li>
+  return `<ol class="po-etapes"><li>${esc(poMaj(poSpraysDe(dose[0], un)))} sur la poitrine${dose[0] === 1 && q.fort1 ? ' : un seul, car c’est a priori le plus puissant' : ' : c’est a priori le plus présent des deux'}.</li>
     <li>${separer ? `${esc(poMaj(poSpraysDe(dose[1], deux)))} sur ${dose[1] > 1 ? 'les poignets' : 'un poignet'}, à part : ils se mélangent dans l’air, pas sur la peau.` : `Laisse sécher une minute, puis ${esc(poSpraysDe(dose[1], deux))} par-dessus.`}</li></ol>`;
 }
 /* dans le journal, « p » est celui qui reçoit le plus de sprays, « avec » compte pour un seul */
@@ -364,7 +387,7 @@ function poSuperposer() {
   }
   return `${intro}<section class="po-depart"><h2>Je pars de</h2><div class="po-deux"><label>Un flacon${choix('a', a, 'Choisis un flacon')}</label>${a ? `<label>Avec lequel ?${choix('b', b, 'Voir tous les autres', a)}</label>` : ''}</div>${depuis}</section>
     ${oui.length ? `<h2 class="petit">Tes réussites</h2><ul class="cartes po-cartes">${oui.map(q => `<li>${poPaireHTML(q)}</li>`).join('')}</ul>` : ''}
-    <h2 class="petit">À essayer dans ta collection</h2>${top.length ? `<p class="def">D’après leurs notes et les accords connus entre familles. Ta peau aura le dernier mot.</p><ul class="cartes po-cartes">${top.map(q => `<li>${poPaireHTML(q, false, dejaDits)}</li>`).join('')}</ul>` : '<p class="note-vide">Aucune paire ne sort du lot. Tes parfums se portent mieux seuls pour l’instant.</p>'}`;
+    <h2 class="petit">À essayer dans ta collection</h2>${top.length ? `<p class="def">Des pistes tirées de leurs notes et de mélanges courants en parfumerie.</p><ul class="cartes po-cartes">${top.map(q => `<li>${poPaireHTML(q, false, dejaDits)}</li>`).join('')}</ul>` : '<p class="note-vide">Aucune paire ne sort du lot. Tes parfums se portent mieux seuls pour l’instant.</p>'}`;
 }
 function poOuvrirPaire(a, b) {
   const r = ouverte?.id && [a, b].includes(ouverte) ? ouverte : null;
@@ -412,12 +435,12 @@ function poCarnet() {
   return `<div class="po-mois"><button class="b" data-a="po-mois" data-v="-1" aria-label="Mois précédent">‹</button><h2 aria-live="polite">${esc(poMaj(poNomMois(m)))}</h2><button class="b" data-a="po-mois" data-v="1" aria-label="Mois suivant"${m >= auj.slice(0, 7) ? ' disabled' : ''}>›</button></div>
     <div class="po-cal">${['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map(j => `<i aria-hidden="true">${j}</i>`).join('')}${'<i></i>'.repeat(vide)}${jours}</div>
     <p class="po-bilan">${esc(poBilan(m))}</p>${poUi.jour.startsWith(m) ? poJourHTML(poUi.jour) : ''}
-    ${ob.length ? `<h2 class="petit">Flacons oubliés</h2><p class="def">Jamais notés comme portés, ou pas depuis plus de 30 jours.</p><ul class="lignes">${ob.slice(0, 4).map(o => ligneHTML(o.p, o.der ? `Porté pour la dernière fois le ${dateFR(o.der + 'T12:00')}` : `Jamais noté${o.p.seasons?.length ? `. À sortir ${esc(liste(o.p.seasons.filter(s => SAISONS[s]).map(poEnSaison)))}` : ''}`)).join('')}</ul>${ob.length > 4 ? `<p class="def">Et ${ob.length - 4} autre${ob.length > 5 ? 's' : ''} : ${esc(liste(ob.slice(4, 12).map(o => o.p.name)))}.</p>` : ''}` : collection().length ? '<p class="def">Aucun flacon oublié : tu as tout porté depuis un mois.</p>' : ''}`;
+    ${ob.length ? `<h2 class="petit">Flacons oubliés</h2><p class="def">Rien dans ton carnet pour eux depuis plus de 30 jours.</p><ul class="lignes">${ob.slice(0, 4).map(o => ligneHTML(o.p, o.der ? `Porté pour la dernière fois le ${dateFR(o.der + 'T12:00')}` : `Pas encore dans ton carnet${o.p.seasons?.length ? `. À sortir ${esc(liste(o.p.seasons.filter(s => SAISONS[s]).map(poEnSaison)))}` : ''}`)).join('')}</ul>${ob.length > 4 ? `<p class="def">Et ${ob.length - 4} autre${ob.length > 5 ? 's' : ''} : ${esc(liste(ob.slice(4, 12).map(o => o.p.name)))}.</p>` : ''}` : collection().length ? '<p class="def">Aucun flacon oublié : tu as tout porté depuis un mois.</p>' : ''}`;
 }
 function poJourHTML(d) {
   const l = portsDuJour(d), col = [...collection()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return `<section class="po-jour"><h3>${esc(poMaj(poJourTexte(d)))}</h3>${l.length ? `<ul class="lignes">${l.map(j => { const p = parId(j.p), q = parId(j.avec); return `<li class="po-port">${p ? visuel(p) : ''}<span><strong>${esc(p?.name || 'Parfum retiré')}${q ? ` avec ${esc(q.name)}` : ''}</strong><small>${esc([j.h === 'soir' ? 'Soir' : 'Journée', OCCASIONS[j.occ]?.nom && bas(OCCASIONS[j.occ].nom), j.sprays && `${j.sprays} spray${j.sprays > 1 ? 's' : ''}`, j.tenue > 0 ? 'a tenu' : j.tenue < 0 ? 'n’a pas tenu' : '', j.fort > 0 && 'trop fort', j.compl && 'un compliment'].filter(Boolean).join(', '))}</small></span><button class="lien" data-a="po-oter" data-j="${esc(j.id)}" aria-label="Retirer ${esc(p?.name || 'ce port')}">Retirer</button></li>`; }).join('')}</ul>` : '<p class="def">Rien de noté ce jour-là.</p>'}
-    ${col.length ? `<form data-f="po-ajout" data-d="${d}" class="po-ajout"><label>Ajouter un port oublié<select name="p" required><option value="">Choisis un flacon</option>${col.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><div class="onglets" role="group" aria-label="Moment">${[['jour', 'Journée'], ['soir', 'Soir']].map(([k, t]) => `<button type="button" data-a="po-moment" data-v="${k}" aria-pressed="${poUi.h === k}">${t}</button>`).join('')}</div><button class="b plein">Ajouter</button></form>` : ''}</section>`;
+    ${col.length ? `<form data-f="po-ajout" data-d="${d}" class="po-ajout"><label>Ajouter un parfum porté ce jour-là<select name="p" required><option value="">Choisis un flacon</option>${col.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label><div class="onglets" role="group" aria-label="Moment">${[['jour', 'Journée'], ['soir', 'Soir']].map(([k, t]) => `<button type="button" data-a="po-moment" data-v="${k}" aria-pressed="${poUi.h === k}">${t}</button>`).join('')}</div><button class="b plein">Ajouter</button></form>` : ''}</section>`;
 }
 
 /* ---------- le retour après un port ---------- */
@@ -435,6 +458,7 @@ function poRetour(j = poAnoter()) {
     <div><span>Il a tenu ?</span>${oui('tenue', 1, 'Oui', 'Oui, il a tenu')}${oui('tenue', -1, 'Non', 'Non, il n’a pas tenu')}</div>
     <div><span>Trop fort ?</span>${oui('fort', 1, 'Oui', 'Oui, trop fort')}${oui('fort', -1, 'Non', 'Non, pas trop fort')}</div>
     <div><span>Un compliment ?</span>${oui('compl', 1, 'Oui', 'Oui, j’ai reçu un compliment')}</div>
+    ${p.rating || q ? '' : `<div class="avis"><span>Tu l’aimes ?</span>${AP_AVIS.map(([v, l]) => `<button data-a="po-note" data-v="${v}" aria-label="${v} sur 5, ${l}">${v}</button>`).join('')}</div>`}
     <div class="po-fin"><button class="b" data-a="po-vu">Terminé</button><button class="lien" data-a="po-tard">Plus tard</button></div></section>`;
 }
 const poJ = b => etat.journal.find(j => j.id === b.closest('.po-retour')?.dataset.j);
@@ -451,7 +475,7 @@ BLOCS.etagere.push(() => poRetour());
 BLOCS.ficheBas.push(p => {
   if (!p.id || p.list !== 'col' || p.level === 0 || !toutes(p).length) return '';
   const vus = new Set(), l = poVivants().filter(x => x !== p && toutes(x).length).map(x => paire(p, x)).filter(q => q.x >= PO_BON).sort((a, b) => b.x - a.x).slice(0, 2);
-  return l.length ? `<h3>À essayer avec</h3><p class="def">Pour porter les deux en même temps, à essayer chez toi d’abord.</p><ul class="lignes">${l.map(q => poCourt(q, p, vus)).join('')}</ul>` : '';
+  return l.length ? `<h3>À superposer avec</h3><p class="def">Les deux portés en même temps. Essaie d’abord chez toi.</p><ul class="lignes">${l.map(q => poCourt(q, p, vus)).join('')}</ul>` : '';
 });
 APRES.porter.push(() => {
   const c = $('#po-occ [aria-pressed="true"]'); if (c?.offsetLeft) $('#po-occ').scrollLeft = c.offsetLeft - 60;
@@ -474,13 +498,18 @@ Object.assign(CHAMPS, {'po-a': t => { poUi.a = t.value; poUi.b = ''; rendre(); }
 const poDuoDe = b => [parId(b.dataset.x), parId(b.dataset.y)];
 Object.assign(A, {
   'po-onglet': b => { poUi.onglet = b.dataset.k; rendre(); },
-  'po-choix': b => { poUi.touche = true; poUi.pose = ''; poUi[b.dataset.k] = b.dataset.v; rendre(); $(`[data-a="po-choix"][data-v="${b.dataset.v}"]`)?.focus?.({preventScroll: true}); },
-  'po-non': b => { poUi.non.add(b.dataset.id); rendre(); },
+  'po-changer': () => { poUi.regle = !poUi.regle; rendre(); $('[data-a="po-changer"]')?.focus?.({preventScroll: true}); },
+  'po-choix': b => {
+    const {k, v} = b.dataset; poRegler(); poUi.touche = true; poUi.toucheT = now(); poUi.pose = ''; poUi[k] = v;
+    if (k === 'occ') poUi.occTouche = true; else if (k === 'quand' && !poUi.occTouche) { const d = poDefaut(poDate(v)); poUi.occ = d.occ; if (!poUi.lieuTouche) poUi.lieu = d.lieu; } else if (k === 'lieu') poUi.lieuTouche = true;
+    rendre(); $(`[data-a="po-choix"][data-v="${b.dataset.v}"]`)?.focus?.({preventScroll: true}); 
+  },
+  'po-non': b => { poUi.non.add(b.dataset.id); poUi.toucheT = now(); poUi.touche = true; rendre(); },
   'po-reprendre': () => { poUi.non.clear(); rendre(); },
   'po-porte': b => {
     const p = parId(b.dataset.id), quand = b.dataset.q || poUi.quand; if (!p || poDemain(quand)) return;
     const n = +b.dataset.n || 2, j = porter(p, {h: poSoir(quand) ? 'soir' : 'jour', sprays: n, d: jourPort(), ...(b.dataset.occ ? {occ: b.dataset.occ} : {})});
-    poUi.pose = j.id; poUi.touche = true; const v = poPrevu(); if (v && v.d === j.d && v.h === j.h) poMemoire.ecrire('sg_prevu', null);
+    poUi.pose = j.id; poUi.touche = true; poUi.toucheT = now(); const v = poPrevu(); if (v && v.d === j.d && v.h === j.h) poMemoire.ecrire('sg_prevu', null);
     rendre(); $('#po-res')?.scrollIntoView?.({block: 'nearest'}); dire1(`${p.name}, ${n} spray${n > 1 ? 's' : ''} : c’est noté`);
   },
   'po-annule': b => { const j = etat.journal.find(x => x.id === b.dataset.j); if (j) oterPort(j); poUi.pose = ''; rendre(); dire1('Annulé'); },
@@ -509,6 +538,7 @@ Object.assign(A, {
     const j = poJ(b), k = b.dataset.k, v = +b.dataset.v, z = b.closest('.po-retour'); if (!j) return;
     modifierPort(j, {[k]: j[k] === v ? 0 : v}); z.outerHTML = poRetour(j); $(`.po-retour [data-k="${k}"][data-v="${v}"]`)?.focus?.({preventScroll: true});
   },
+  'po-note': b => { const j = poJ(b), p = j && parId(j.p), z = b.closest('.po-retour'); if (!p) return; const v = +b.dataset.v; changer(p, {rating: v}); ui.conseils = {}; garder(); z.outerHTML = poRetour(j); dire1(`${p.name} : ${bas(AP_AVIS[v - 1][1])}`); },
   'po-vu': b => { const j = poJ(b), z = b.closest('.po-retour'); if (!j) return; modifierPort(j, {vu: 1}); z.outerHTML = poRetour(); dire1('Merci, j’en tiendrai compte'); },
   'po-tard': b => { poMemoire.ecrire('sg_po_tard', jourPort()); b.closest('.po-retour').outerHTML = ''; dire1('Je te redemanderai demain'); }
 });

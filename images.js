@@ -4,7 +4,10 @@
 
 /* r.jina.ai accepte 20 lectures par minute : on en garde quelques-unes pour les prix */
 const lectures = []; let pause = 0, ratees = 0;
+/* quand le service refuse notre adresse, insister prolonge le blocage : on le laisse tranquille une heure */
+const luBloque = () => { try { return +localStorage.getItem('sg_lecture') > Date.now(); } catch { return false; } };
 async function lirePage(u, urgent = false) {
+  if (luBloque()) { ratees++; throw new Error('lecture suspendue'); }
   for (let essai = 0; ; essai++) {
     for (;;) {
       const t = Date.now(); while (lectures.length && t - lectures[0] > 60000) lectures.shift();
@@ -15,11 +18,13 @@ async function lirePage(u, urgent = false) {
     try {
       const r = await fetch('https://r.jina.ai/' + u, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(40000)});
       if (r.ok) return (await r.json()).data || {};
+      if (r.status === 401 || r.status === 403) { try { localStorage.setItem('sg_lecture', Date.now() + 36e5); } catch {} break; }
       /* limite atteinte (partagée avec le Vestiaire) : on attend un peu et on reprend */
       if (r.status === 429 && essai < 3) { pause = Date.now() + 15000; continue; }
     } catch {}
-    ratees++; throw new Error('page illisible');
+    break;
   }
+  ratees++; throw new Error('page illisible');
 }
 const uneImage = d => { const l = [].concat(d.metadata?.['og:image'] || []).filter(x => /^https?:/.test(x)); return l.find(x => /\/public$/.test(x)) || l[0] || ''; };
 
@@ -151,17 +156,20 @@ async function imageDepuis(u) {
   if (!/^https:\/\//.test(u)) throw new Error("L'adresse doit commencer par https://");
   try { return (await detourer(await telecharger(u))); } catch {}
   const i = uneImage(await lirePage(u, true).catch(() => ({})));
-  if (!i) throw new Error("Cette boutique ne laisse pas lire sa photo. Fais un clic droit sur l'image, « Copier l'adresse de l'image », et colle-la ici.");
+  if (!i) throw new Error("Cette boutique ne laisse pas lire sa photo. Reste appuyé sur l'image (clic droit sur ordinateur), choisis « Copier l'adresse de l'image » et colle-la ici.");
   return detourer(await telecharger(i.replace(/^http:/, 'https:')));
 }
 
 /* ---------- affichage ---------- */
 const visuel = p => `<span class="vis" data-n="${esc(p.name)}" data-h="${esc(p.house)}"${p.id ? ` data-id="${esc(p.id)}"` : ''}${p.page ? ` data-p="${esc(p.page)}"` : ''}>${flaconSVG(p)}</span>`;
+const mieuxChezMoi = (p, b) => !p.photoOff && !!p.photoCoupe && !b.coupe;
 const guetteur = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { guetteur.unobserve(e.target); habiller(e.target); } }, {rootMargin: '120px'});
 const guetter = racine => racine.querySelectorAll('.vis:not([data-vu])').forEach(v => { v.dataset.vu = 1; guetteur.observe(v); });
 async function habiller(v) {
   const p = parId(v.dataset.id) || {name: v.dataset.n, house: v.dataset.h, page: v.dataset.p};
   const poser = (src, cl) => { const i = new Image(); i.alt = ''; i.className = cl; i.onload = () => { if (v.isConnected) v.replaceChildren(i); }; i.src = src; };
-  const b = p.photoMoi ? null : await photoBoutique(p, !!p.id); if (b) return poser(b.d, b.coupe ? 'coupe' : 'photo');
+  /* ma photo est sur l'appareil, elle s'affiche tout de suite ; celle d'une boutique ne la remplace que si elle est aussi propre */
   const d = p.photoAt && await photoDe(p); if (d) poser(d, p.photoCoupe ? 'coupe' : 'photo');
+  if (d && p.photoMoi) return;
+  const b = await photoBoutique(p, !!p.id); if (b && !(d && mieuxChezMoi(p, b))) poser(b.d, b.coupe ? 'coupe' : 'photo');
 }

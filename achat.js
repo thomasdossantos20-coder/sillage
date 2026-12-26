@@ -37,7 +37,7 @@ function acManques(p) {
     if (acFrais(f) >= .4 && max(acFrais) < .2) ajoute('famille', max(acFrais) < .12 ? 'rien de frais' : 'rien d’aussi frais', `Du frais (agrumes, mer ou herbes) : aucun de tes flacons n’en a autant${reserve}.`);
     else if (x >= .3 && acRien[k] && max(g => g[k] || 0) < .2) ajoute('famille', acRien[k][max(g => g[k] || 0) < .06 ? 0 : 1], `Ses notes ${ADJ[k]} : aucun de tes flacons n’en a autant${reserve}.`);
   }
-  const n = s => pleins.filter(q => (q.seasons || []).includes(s)).length, s = [...(p.seasons || [])].filter(y => acSaison[y]).sort((a, b) => n(a) - n(b))[0];
+  const n = s => pleins.filter(q => (q.seasons || []).includes(s)).length, /* « été » sur une fiche ne suffit pas : un parfum lourd n'y sera pas à l'aise */ s = [...(p.seasons || [])].filter(y => acSaison[y] && (y !== 'summer' || apLeger(p))).sort((a, b) => n(a) - n(b))[0];
   if (s && pleins.every(q => q.seasons?.length) && (!n(s) || (pleins.length >= 5 && n(s) / pleins.length <= .25))) {
     const c = n(s) ? `que ${n(s)} parfum${n(s) > 1 ? 's' : ''}` : 'rien';
     ajoute('saison', `${c} pour ${acSaison[s]}`, `Il se porte ${acEn[s]}, et tu n’as ${c} pour cette saison.`);
@@ -48,6 +48,8 @@ function acManques(p) {
   }
   return out;
 }
+
+const acFrere = p => collection().find(x => !memeParfum(x, p) && acOriginaux(x).some(o => acOriginaux(p).some(q => memeParfum(o, q))));
 
 /* ---------- « Je l'achète ? » ---------- */
 /* renvoie {titre, raisons: [[signe, texte]], base, voir: parfum à comparer} ou null ; les textes ne sont pas encore échappés */
@@ -70,6 +72,7 @@ function acVerdict(p) {
   if (!acSu(p) || !lisible) {
     if (meme) sans(meme.kind === 'dupe' && p.kind !== 'dupe' ? 'Tu as déjà un dupe qui porte ce nom.' : 'Tu as déjà un flacon de ce nom, vérifie la concentration.');
     if (dupe) sans(`Tu as déjà un parfum qui s’en inspire : ${dupe.name}.`); if (original) sans(`Tu as déjà l’original dont il s’inspire : ${original.name}.`);
+    if (frere) sans(`Tu as déjà un parfum inspiré du même original : ${frere.name}.`);
     if (cher && !dupe) sans(`Il existe une version moins chère : ${cher.name}, ${cher.house}.`);
     if (!R.length) sans(`Sans ${lisible ? 'ses' : 'leurs'} notes, je ne sais pas s’il fait doublon ni s’il irait avec tes goûts.`);
     if (fait) R.unshift([e.a240 >= 2 ? '+' : '-', acFin(e)]);
@@ -92,7 +95,7 @@ function acVerdict(p) {
   else if (doublon) { titre = fini(doublon) ? `Il peut remplacer ${doublon.name}, que tu as fini` : `Tu as déjà presque le même : ${doublon.name}`; voir = doublon; }
   else if (frere) { titre = loin(frere) ? `Tu as un parfum inspiré du même original, mais assez différent : ${frere.name}` : `Tu as déjà un parfum du même modèle : ${frere.name}`; voir = frere; }
   else if (refus.length) titre = `Essaie-le d’abord : il contient une note que tu n’aimes pas`;
-  else if (cher) { titre = 'Attends, il existe une version moins chère à essayer'; voir = {name: cher.name, house: cher.house}; }
+  else if (cher) { titre = `${aff >= 55 ? 'Dans ton style' : aff < 28 ? 'Loin de tes habitudes' : majeur?.utile ? poMaj(majeur.court) : 'Un peu différent de tes parfums'} : essaie d’abord la version moins chère, ${cher.name}`; voir = {name: cher.name, house: cher.house}; }
   else if (majeur && (fait || aff >= (majeur.utile ? 30 : AC_STYLE))) titre = `Bon ajout : ${majeur.court}`;
   else if (majeur?.utile && aff < 28) titre = `Essaie-le d’abord : ${majeur.court}, mais il est loin de tes habitudes`;
   else if (style && !fini(style)) { titre = fait ? `Il te plaît, mais tu as déjà ce style avec ${style.name}` : `Pas urgent : tu as déjà ce style avec ${style.name}`; voir = style; }
@@ -106,7 +109,7 @@ function acVerdict(p) {
   if (meme) sans(meme.kind === 'dupe' && p.kind !== 'dupe' ? 'Un dupe s’inspire de l’original, ce n’est pas le même parfum : sens les deux côte à côte avant de payer plus.' : 'Vérifie la concentration : eau de toilette et eau de parfum du même nom peuvent sentir un peu différemment.');
   else if (dupe) {
     const t = tDupe(dupe, p);
-    if (t) sans(`${dupe.name} face à lui : ${bas(t)}`); else if (enCommun(p, dupe).length) sans(`En commun avec ${dupe.name} : ${acNotes(enCommun(p, dupe))}.`);
+    if (t) sans(`${dupe.name}, comparé à lui : ${bas(t)}`); else if (enCommun(p, dupe).length) sans(`En commun avec ${dupe.name} : ${acNotes(enCommun(p, dupe))}.`);
     if (loin(dupe)) sans('Leurs notes publiées diffèrent : compare-les sur ta peau avant de payer l’original.');
   } else if (original) { const t = tDupe(p, original); moins(t ? `Lui, face à l’original : ${bas(t)}` : `Il s’inspire ${de(original.name)}, que tu as déjà.`); }
   else if (doublon) {

@@ -210,7 +210,7 @@ async function conseils(mode, items, prof, exclus) {
         cible.forEach((c, i) => ajoute(c, w * (c.partage.filter(n => !BANALES[canon(n)]).length + 1 - i * .1), 'Proche ' + de(p.name)));
       }));
       const orig = p.ref?.name ? p.ref : null;
-      for (const d of dupesDe(orig || p)) ajoute({name: d.name, house: d.house, partage: []}, w * d.p, `Autre version ${de((orig || p).name)}`);
+      for (const d of dupesDe(orig || p)) ajoute({name: d.name, house: d.house, partage: []}, w * d.p, `S’inspire ${de((orig || p).name)}`);
     }
   } else if (mode === 'decale') {
     const ailleurs = Object.keys(FAMILLES).filter(f => !domin.includes(f));
@@ -224,12 +224,14 @@ async function conseils(mode, items, prof, exclus) {
   const res = await Promise.allSettled(taches);
   if (!pool.size) { const e = res.find(r => r.status === 'rejected'); if (e) throw e.reason; }
   const detestees = new Set(prof.refus);
-  const tri = [...pool.values()].sort((a, b) => b.pts - a.pts).slice(0, 24);
+  /* une idée ne doit pas refaire un flacon que tu as déjà et que tu ne renies pas */
+  const gardes = items.filter(p => p.list === 'col' && p.level !== 0 && !(p.rating && p.rating <= 2)), memeModele = c => acOriginaux(completer(c)).some(o => gardes.some(p => acOriginaux(p).some(q => memeParfum(o, q))));
+  const tri = [...pool.values()].filter(c => !memeModele(c)).sort((a, b) => b.pts - a.pts).slice(0, 24);
   await Promise.allSettled(tri.map(async c => { const p = await portrait(c.name, c.house); if (p) { c.fiche = p; c.aff0 = affinite(p, prof) / 12; } }));
   if (mode === 'proche') tri.sort((a, b) => b.pts + (b.aff0 || 0) - a.pts - (a.aff0 || 0));
   const vus = {}, sortie = [];
   for (const c of tri) {
-    if (c.fiche) { if (toutes(c.fiche).some(n => detestees.has(canon(n)))) continue; c.family = famille(c.fiche); c.aff = affinite(c.fiche, prof); }
+    if (c.fiche) { if (toutes(c.fiche).some(n => detestees.has(canon(n)))) continue; if (gardes.some(p => acLien(c.fiche, p) === 'doublon')) continue; c.family = famille(c.fiche); c.aff = affinite(c.fiche, prof); }
     const cleVar = mode === 'proche' ? 'h' + c.house : 'f' + c.family;
     const cleRaison = 'r' + c.raisons[0], cleNote = 'n' + c.raisons[0].split(',')[0];
     if (mode === 'decale') { if ((vus[cleNote] || 0) >= 3) continue; vus[cleNote] = (vus[cleNote] || 0) + 1; }
@@ -246,7 +248,7 @@ const HORS = /d[ée]odorant|gel douche|baume|lait |coffret|brume cheveux|hair mi
 async function prixBoutique(p) {
   const q = p.name.replace(/[’']/g, ' ');
   return enCache('px:' + cleParfum(p), JOUR, async () => {
-    const t = (await lirePage('https://www.tendance-parfums.com/catalogsearch/result/?q=' + encodeURIComponent(q), true).catch(() => { throw new Error('Boutique injoignable pour le moment, réessaie dans une minute'); })).content || '', i = t.indexOf('Résultats de recherche');
+    const t = (await lirePage('https://www.tendance-parfums.com/catalogsearch/result/?q=' + encodeURIComponent(q), true).catch(() => { throw new Error(luBloque() ? 'Le service qui lit les boutiques refuse mes demandes pour l’instant. Les liens vers les boutiques marchent toujours' : 'Boutique injoignable pour le moment, réessaie dans une minute'); })).content || '', i = t.indexOf('Résultats de recherche');
     if (i < 0) return {t: Date.now(), l: []};
     const corps = t.slice(i), imgs = {}, l = [];
     for (const m of corps.matchAll(/\[!\[[^\]]*\]\((https:\/\/www\.tendance-parfums\.com\/[^)]+)\)\]\((https:\/\/www\.tendance-parfums\.com\/[^)]+)\)/g)) imgs[m[2]] = m[1];

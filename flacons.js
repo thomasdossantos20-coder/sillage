@@ -50,7 +50,8 @@ function lignes(nom, max) {
 }
 
 function flaconSVG(p, {etiquette = true} = {}) {
-  const l = p.look || {}, h = hacher(p.house || p.name || '');
+  /* ces couleurs finissent dans le dessin : rien d'autre qu'une couleur n'y entre */
+  const net = c => /^#[0-9a-f]{3,8}$/i.test(c) ? c : null, x0 = p.look || {}, l = {s: x0.s, sansEtiquette: x0.sansEtiquette, jus: net(x0.jus), cap: net(x0.cap), lab: net(x0.lab), ink: net(x0.ink), verre: Array.isArray(x0.verre) && x0.verre.length > 1 && x0.verre.every(net) ? x0.verre : null}, h = hacher(p.house || p.name || '');
   const cle = FORMES[l.s] ? l.s : FORMES_LIBRES[h % FORMES_LIBRES.length];
   const F = FORMES[cle], id = 'fl' + (++nFlacon);
   const jus = l.jus || (FAMILLES[famille(p)] || {}).c || '#C4701B';

@@ -4,7 +4,7 @@ Ma collection de parfums, présentée comme l'orgue d'un parfumeur.
 
 Site : https://thomasdossantos20-coder.github.io/sillage/
 
-- **Étagère** : mes flacons, dupes et originaux, niveau restant, avis, parfum du jour selon la météo.
+- **Étagère** : mes flacons, dupes et originaux, niveau restant, avis, et le parfum à mettre selon la sortie, l'heure et la météo.
 - **Porter** : quoi mettre selon l'occasion, la météo et l'heure ; superpositions entre mes flacons ; carnet des ports et retours.
 - **Chercher** : par nom, marque, note ou ambiance (« frais », « sucré »), avec la pyramide expliquée, les dupes et les prix.
 - **Fiche** : « Je l'achète ? », comparaison de deux parfums, essai sur peau, usure du flacon.
@@ -27,6 +27,8 @@ Site statique (GitHub Pages), sans étape de fabrication. Données sur l'apparei
 | `porter.js` | Choix du parfum, superpositions, carnet |
 | `achat.js` | Aide à l'achat, comparaison, essais, prix des envies |
 | `apprendre.js` | Avis rapides, goûts, manques, doutes, quiz |
+| `telephone.js` | Brancher un second appareil avec un code à prendre en photo |
+| `outils/` | Fabrication du code (QRCode de Kazuhiko Arase, MIT) et lecture ([zxing-wasm](https://github.com/Sec-ant/zxing-wasm), MIT), chargées à la demande |
 
 ## Sources
 

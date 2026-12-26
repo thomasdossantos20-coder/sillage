@@ -21,7 +21,7 @@ const garderReglages = () => { try { localStorage.setItem('sg_reglages', JSON.st
 /* journal : un port par entrée {id, p: parfum, avec: second parfum, d: jour, h: 'jour'|'soir', occ, sprays, tenue, fort, compl, at}
    accords : superpositions essayées {id: 'a+b', a, b, avis: 1|-1, note, at} */
 let etat = {items: [], tomb: {}, gouts: {}, gAt: 0, exclus: [], exAt: 0, journal: [], accords: [], vers: {}, updatedAt: 0};
-const ui = {vue: 'etagere', liste: 'col', filtre: 'tous', tri: 'ajout', q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
+const ui = {vue: 'etagere', liste: 'col', filtre: 'tous', tri: 'ajout', outils: false, orgue: 'notes', q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
 try { ui.chat = JSON.parse(localStorage.getItem('sg_chat') || '[]'); } catch {}
 let minuteur;
 async function garder(sync = true) {
@@ -85,7 +85,9 @@ function oterPort(j) {
 const monProfil = () => profil(collection(), etat.gouts);
 
 let tToast;
-function dire1(t, ms = 3200) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(() => e.classList.remove('on'), ms); }
+const TOAST = $('#toast');
+/* une feuille ouverte passe devant tout le reste : le message doit s'afficher dedans */
+function dire1(t, ms = 3200) { const e = TOAST, d = $('#feuille'); if (d.append) (d.open ? d : document.body).append(e); e.textContent = t; e.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(() => e.classList.remove('on'), ms); }
 
 /* ---------- navigation ---------- */
 const VUES = {etagere: vEtagere, chercher: vChercher, orgue: vOrgue, nez: vNez};
@@ -97,12 +99,20 @@ const FORMS = {}, CHAMPS = {};
 const blocs = (k, ...x) => BLOCS[k].map(f => f(...x) || '').join('');
 function aller(v) {
   if (!VUES[v]) v = 'etagere';
-  ui.vue = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+  /* retour ramène à l'étagère, puis quitte ; sans empiler tous les onglets visités */
+  if (location.hash !== '#' + v) {
+    if (location.hash === '#etagere' && !history.state) history.pushState({onglet: 1}, '', '#' + v);
+    else history.replaceState(history.state ? {onglet: 1} : null, '', '#' + v);
+  }
+  ui.vue = v;
   rendre(); scrollTo(0, 0);
 }
 function rendre() {
-  $$('nav [data-vue]').forEach(b => b.toggleAttribute('aria-current', b.dataset.vue === ui.vue));
-  $('#vue').innerHTML = VUES[ui.vue](); guetter($('#vue'));
+  $$('nav [data-vue]').forEach(b => b.dataset.vue === ui.vue ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  /* la page peut se redessiner pendant qu'on écrit (synchro, réponse du Nez) : on rend le texte et le curseur */
+  const z = $('#vue'), champs = () => $$('form [name="q"], form [name="t"]', z), saisie = z.dataset.v === ui.vue && champs().map(c => [c.form.dataset.f, c.value, c === document.activeElement]);
+  z.innerHTML = VUES[ui.vue](); z.dataset.v = ui.vue; guetter(z);
+  for (const [f, t, ici] of saisie || []) { const c = champs().find(x => x.form.dataset.f === f); if (!c) continue; if (t) c.value = t; if (ici && document.activeElement !== c) { c.focus({preventScroll: true}); c.setSelectionRange?.(c.value.length, c.value.length); } }
   if (ui.vue === 'etagere') duJour();
   for (const f of APRES[ui.vue] || []) f();
   if (ui.vue === 'nez' && ui.conseils[ui.mode] === undefined && collection().length) lancerConseils();
@@ -114,14 +124,14 @@ const TRIS = {ajout: 'Ajout récent', nom: 'Nom', note: 'Mes préférés', porte
 function vEtagere() {
   const col = collection(), env = envies(), ess = essais(), src = {col, env, ess}[ui.liste];
   if (!etat.items.length) return `<section class="vide"><div class="vide-fl">${['apothicaire', 'cylindre', 'carre'].map((s, i) => flaconSVG({name: '', house: 'x' + i, level: 0, look: {s, sansEtiquette: true}})).join('')}</div>
-    <h1>Ton étagère est vide</h1><p>Récupère ta collection depuis ton dépôt privé, ou ajoute un premier parfum.</p>
-    <div class="rang"><button class="b plein" data-a="reglages">Récupérer ma collection</button><button class="b" data-vue="chercher">Chercher un parfum</button></div></section>`;
+    <h1>Ton étagère est vide</h1>${teAInstaller() && !S.ghToken ? '<p class="astuce"><b>D’abord sur iPhone :</b> touche Partager, puis « Sur l’écran d’accueil », et rouvre Sillage depuis son icône. Une connexion faite ici, dans Safari, ne suivrait pas.</p>' : ''}${S.ghToken ? '<p>Ajoute un premier parfum.</p>' : `<h2 class="petit">Ta collection est déjà sur un autre appareil ?</h2><p>Sur le Mac, ouvre les réglages de Sillage et touche « Brancher mon téléphone ». Un code s’affiche.</p><div class="rang">${teAccueil()}</div><p><button class="lien" data-a="reglages">Mettre le jeton et la clé à la main</button></p><h2 class="petit">Sinon</h2>`}
+    <div class="rang"><button class="b${S.ghToken ? ' plein' : ''}" data-vue="chercher">Chercher un parfum</button></div></section>`;
   return `<section class="tete"><h1>${{col: 'Mon étagère', env: 'Mes envies', ess: 'Mes essais'}[ui.liste]}</h1>
       <div class="onglets" role="group" aria-label="Liste affichée">${[['col', 'Mes parfums', col.length], ['env', 'Envies', env.length], ['ess', 'Essais', ess.length]].map(([k, l, n]) => `<button data-a="liste" data-k="${k}" aria-pressed="${ui.liste === k}">${l} <b>${n}</b></button>`).join('')}</div></section>
     ${ui.liste === 'col' ? '<div id="jour"></div>' : ''}${blocs({col: 'etagere', env: 'envies', ess: 'essais'}[ui.liste])}
-    ${src.length ? `<div class="outils"><div class="puces" role="group" aria-label="Filtrer">${Object.entries(FILTRES).map(([k, l]) => `<button data-a="filtre" data-k="${k}" aria-pressed="${ui.filtre === k}">${l}</button>`).join('')}</div>
-      <label class="tri">Trier <select data-c="tri">${Object.entries(TRIS).map(([k, l]) => `<option value="${k}"${ui.tri === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Je l'essaie »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les conseils du Nez."}</p>`}`;
+    ${src.length ? `<button class="lien ranger" data-a="outils" aria-expanded="${ui.outils || ui.filtre !== 'tous'}">${ui.filtre !== 'tous' ? 'Filtre : ' + FILTRES[ui.filtre] : 'Trier ou filtrer'}</button>${ui.outils || ui.filtre !== 'tous' ? `<div class="outils"><div class="puces" role="group" aria-label="Filtrer">${Object.entries(FILTRES).map(([k, l]) => `<button data-a="filtre" data-k="${k}" aria-pressed="${ui.filtre === k}">${l}</button>`).join('')}</div>
+      <label class="tri">Trier <select data-c="tri">${Object.entries(TRIS).map(([k, l]) => `<option value="${k}"${ui.tri === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>` : ''}
+      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Mettre à l'essai »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les conseils du Nez."}</p>`}`;
 }
 function trier(l) {
   const f = {ajout: (a, b) => b.addedAt - a.addedAt, nom: (a, b) => a.name.localeCompare(b.name, 'fr'), note: (a, b) => (b.rating || 0) - (a.rating || 0),
@@ -160,18 +170,26 @@ const saisonDe = m => {
 function choixDuJour(m) {
   const auj = parId(portsDuJour().pop()?.p);
   if (auj) return {p: auj, porte: true};
-  const d = poDefaut(), c = choisir({...d, m})[0];
-  return c && {...c, soir: d.quand === 'soir' || new Date().getHours() >= 17 || new Date().getHours() < 5, occ: d.occ};
+  poRegler(); if (poDemain(poUi.quand)) { const d = poDefaut(); poUi.quand = d.quand; if (!poUi.occTouche) Object.assign(poUi, d); } const {occ, lieu, quand} = poUi, c = choisir({occ, lieu, quand, m}).filter(x => !poUi.non.has(x.p.id))[0];
+  return c && {...c, soir: poSoir(quand), occ, quand};
 }
 async function duJour() {
-  const z = $('#jour'); if (!z || !collection().length) return;
-  const m = await meteo().catch(() => null), c = choixDuJour(m);
-  if (!c || !$('#jour')) return;
-  const p = c.p, temps = m ? `${m.temp} °C à ${esc(S.lieu)}${m.pluie ? ', il pleut' : ''}` : '';
-  $('#jour').innerHTML = `<section class="jour"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${visuel(p)}</button><div>
-    <h2>${c.porte ? "Tu portes aujourd'hui" : c.soir ? 'Pour ce soir' : "Pour aujourd'hui"}</h2><p class="gros">${esc(p.name)}</p>
-    <p>${c.porte ? "Bon choix. Je te demanderai plus tard s'il a tenu." : `${temps ? temps + '. ' : ''}${esc(c.raisons?.[0] || '')}`}</p>
-    <div class="rang">${c.porte ? '' : `<button class="b plein" data-a="porter" data-id="${esc(p.id)}">Je le porte</button>`}<button class="b" data-vue="porter">${c.porte ? 'Tu ressors ?' : 'Selon où tu vas'}</button></div></div></section>`;
+  if (!$('#jour') || !collection().length) return;
+  /* la météo peut tarder : on répond d'abord avec la saison, puis on précise */
+  const attente = ui.meteo && now() - ui.meteo.t < 36e5 ? 0 : setTimeout(() => peindreJour(null), jourPeint ? 0 : 900), m = await meteo().catch(() => null); clearTimeout(attente); peindreJour(m);
+}
+let jourPeint = false;
+function peindreJour(m) { jourPeint = true;
+  const z = $('#jour'), c = choixDuJour(m); if (!z) return;
+  if (c?.porte) {
+    z.innerHTML = poHeros(c.p, "Tu portes aujourd'hui", '<p>Je te demanderai plus tard s’il a tenu.</p>', '<button class="b" data-vue="porter">Tu ressors ?</button>');
+    return guetter(z);
+  }
+  const {occ} = poUi, l = poOrdre(poUi.quand).slice(0, 4); if (!l.includes(occ)) l[3] = occ;
+  z.innerHTML = `<div class="puces jour-ou" role="group" aria-label="Où vas-tu ?">${poPuces(l)}<button data-vue="porter">Autre</button></div>
+    ${!c ? `<p class="note-vide">${poVivants().length ? 'Tu as écarté tous tes flacons. <button class="lien" data-a="po-reprendre">Les reprendre</button>' : 'Tous tes flacons sont finis.'}</p>` : !c.ok && !poUi.non.size && !choisir({occ, lieu: poUi.lieu, quand: c.quand, m}).some(x => x.ok) ? `<section class="jour"><div><h2>Pour ${PO_POUR[occ]}</h2><p class="gros">Rien ne va vraiment</p><p>Le mieux est de ne rien mettre, ou très peu.</p><button class="b" data-vue="porter">Voir le moins mauvais</button></div></section>`
+    : poHeros(c.p, `${c.soir ? 'Ce soir' : "Aujourd'hui"}, pour ${PO_POUR[occ]}`, `<p>${m ? `${meteoA(m, c.quand).temp} °C à ${esc(S.lieu)}. ` : ''}${esc(c.raisons[0])}</p>${c.ok ? '' : '<p>Ce n’est pas idéal pour l’occasion.</p>'}<p class="po-dose">${esc(poDosage(c.sprays, occ))}</p>`,
+      `<button class="b plein" data-a="po-porte" data-id="${esc(c.p.id)}" data-n="${poNb(c.sprays)}" data-occ="${occ}" data-q="${c.quand}">Je le porte</button><button class="b" data-a="po-non" data-id="${esc(c.p.id)}">Pas envie</button>`)}${c && poUi.non.size ? '<button class="lien" data-a="po-reprendre">Reprendre les flacons écartés</button>' : ''}`;
   guetter(z);
 }
 const ADJ = {agrumes: "d'agrumes", fruite: 'fruitées', vert: 'vertes', floral: 'florales', fleurblanche: 'de fleurs blanches', poudre: 'poudrées', epice: 'épicées', bois: 'boisées', cuirfume: 'cuirées', ambre: 'ambrées', gourmand: 'gourmandes', musc: 'musquées', marin: 'marines', oud: "d'oud"};
@@ -181,7 +199,7 @@ const famillesTexte = p => liste(Object.keys(familles(p)).slice(0, 2).map(f => A
 function vChercher() {
   return `<section class="tete"><h1>Chercher un parfum</h1></section>
     <form class="cherche" data-f="chercher" role="search"><input type="search" name="q" value="${esc(ui.q)}" placeholder="Nom, marque ou note" aria-label="Parfum, marque ou note" autocomplete="off" enterkeyhint="search"><button class="b plein">Chercher</button></form>
-    <div class="rang"><label class="b"><input type="file" accept="image/*" data-c="photo" hidden>Reconnaître sur une photo</label><button class="b" data-a="manuel">Remplir à la main</button></div>
+    <div class="rang"><label class="b"><input type="file" accept="image/*" data-c="photo" class="cache">Reconnaître sur une photo</label><button class="b" data-a="manuel">Remplir à la main</button></div>
     <div id="res" aria-live="polite">${ui.res ? resultats() : `<h2 class="petit">Essaie une note</h2><div class="puces">${['vanilla', 'praline', 'caramel', 'tonka bean', 'cherry', 'coffee', 'coconut', 'honey', 'saffron', 'oud'].filter(n => NOTES[n]).map(n => `<button data-a="q" data-q="${esc(NOTES[n].n)}"><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</button>`).join('')}</div>
     <h2 class="petit">Ou une ambiance</h2><div class="puces">${['sucré', 'frais', 'propre', 'boisé', 'fruité', 'épicé', 'poudré', 'marin'].map(m => `<button data-a="q" data-q="${m}"><s style="background:${FAMILLES[famCherchee(m)].c}"></s>${m.charAt(0).toUpperCase() + m.slice(1)}</button>`).join('')}</div>`}</div>`;
 }
@@ -239,8 +257,9 @@ function vOrgue() {
     max[r] = parRang[r][0]?.[1] || 1;
   }
   const libres = [...new Set(col.flatMap(p => p.notes || []).map(canon))];
-  return `<section class="tete"><h1>Mon orgue</h1><p>Un parfumeur range ses matières en gradins autour de lui. Voici les tiennes : plus une fiole est pleine, plus la note revient dans tes parfums. Touche-la pour savoir ce qu'elle sent.</p></section>
-    ${portraitGout(prof)}${blocs('orgue')}
+  const tete = `<section class="tete"><h1>Mon orgue</h1><div class="onglets" role="group" aria-label="Partie affichée">${[['notes', 'Mes notes'], ['gouts', 'Mes goûts'], ['apprendre', 'Apprendre']].map(([k, n]) => `<button data-a="orgue" data-k="${k}" aria-pressed="${ui.orgue === k}">${n}</button>`).join('')}</div>`;
+  if (ui.orgue !== 'notes') return `${tete}</section>${ui.orgue === 'gouts' ? portraitGout(prof) : ''}${blocs('orgue', ui.orgue)}`;
+  return `${tete}<p>Tes notes, rangées comme les matières d'un parfumeur. Plus une fiole est pleine, plus la note revient dans tes parfums. Touche-la pour savoir ce qu'elle sent.</p></section>
     <div class="orgue">${rangs.map(([r, n, d]) => `<section class="gradin"><h2>${n} <span>${d}</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes de ${bas(n)}">${parRang[r].map(([k, x]) => fiole(k, x / max[r], x)).join('')}</div></section>`).join('')}
     ${libres.length ? `<section class="gradin"><h2>Hors pyramide <span>la marque ne dit pas à quel moment on les sent</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes hors pyramide">${libres.map(k => fiole(k, .5, 1)).join('')}</div></section>` : ''}</div>`;
 }
@@ -263,7 +282,7 @@ function ouvrirNote(k) {
   feuille(`${ouverte ? `<button class="lien" data-a="retour-fiche">Retour à ${esc(ouverte.name)}</button>` : ''}<div class="note-t">${fioleSVG(f?.c || '#9AA8A1', .8)}<div><h2>${esc(i.n)}</h2>${f ? `<p class="fam"><s style="background:${f.c}"></s>${esc(f.n)}</p>` : ''}</div></div>
     <p class="gros-d">${esc(i.d || "Je n'ai pas encore de description pour cette note.")}</p>${f ? `<p class="def">${esc(f.n)} : ${esc(bas(f.d))}</p>` : ''}
     <div class="rang" role="group" aria-label="Ton avis sur cette note"><button class="b${g > 0 ? ' plein' : ''}" data-a="gout" data-k="${esc(k)}" data-v="1" aria-pressed="${g > 0}">J'aime cette note</button><button class="b${g < 0 ? ' plein' : ''}" data-a="gout" data-k="${esc(k)}" data-v="-1" aria-pressed="${g < 0}">Je n'aime pas</button></div>
-    ${l.length ? `<h3>Tu la sens dans</h3><ul class="lignes">${l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
+    ${l.length ? `<h3>Cette note est dans</h3><ul class="lignes">${l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${NOTES[k] ? `<button class="b large" data-a="q" data-q="${esc(i.n)}">Voir d'autres parfums avec cette note</button>` : ''}`);
 }
 
@@ -326,8 +345,11 @@ async function discuter(t) {
 /* ---------- feuille (panneau) ---------- */
 let courant = null;
 function feuille(html) {
-  const d = $('#feuille'); d.innerHTML = `<button class="fermer" data-a="fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="contenu">${html}</div>`;
-  guetter(d); if (!d.open) d.showModal(); d.scrollTop = 0; d.focus();
+  const d = $('#feuille'); d.innerHTML = `<button class="fermer" data-a="fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="contenu">${html}</div>`; if (TOAST.classList.contains?.('on')) d.append(TOAST);
+  guetter(d);
+  /* le geste retour du téléphone ferme la fiche au lieu de quitter l'appli */
+  if (!d.open) { d.showModal(); if (!history.state?.feuille) history.pushState({feuille: 1}, ''); }
+  d.scrollTop = 0; d.focus();
 }
 const fermer = () => { const d = $('#feuille'); if (d.open) d.close(); };
 
@@ -350,7 +372,7 @@ function completer(p) {
 function inconnu(name, house) {
   const o = originauxDe({name, house}), d = dupesDe({name, house});
   feuille(`<h2>${esc(name)}</h2><p class="mais">${esc(house)}</p><p>Sa composition n'est pas dans la base. Tu peux demander au Nez de la chercher sur le web, ou l'ajouter tel quel et compléter plus tard.</p>
-    ${o.length ? blocDupes('Il rappelle', o) : ''}${d.length ? blocDupes('Alternatives moins chères', d) : ''}
+    ${o.length ? blocDupes('Il rappelle', o) : ''}${d.length ? blocDupes('Alternatives moins chères', d) : ''}${(x => x ? `<p><b>À savoir :</b> tu as déjà un parfum inspiré du même original, ${esc(x.name)}.</p>` : '')(acFrere(completer({name, house})))}
     <div class="rang"><button class="b plein" data-a="fiche-ia" data-n="${esc(name)}" data-h="${esc(house)}">Demander au Nez</button><button class="b" data-a="manuel" data-n="${esc(name)}" data-h="${esc(house)}">Remplir à la main</button></div>`);
 }
 async function ficheParIA(name, house) {
@@ -367,6 +389,7 @@ const blocDupes = (t, l) => `<h3>${t}</h3><ul class="lignes">${l.slice(0, 5).map
 const etage = (n, t, l) => l?.length ? `<div class="et"><dt>${n}<span>${t}</span></dt><dd>${l.map(x => { const i = noteInfo(x); return `<button class="nt" data-a="note" data-k="${esc(i.k)}"><s style="background:${FAMILLES[i.f]?.c || '#9AA8A1'}"></s>${esc(i.n)}</button>`; }).join('')}</dd></div>` : '';
 let ouverte = null;
 function fiche(p) {
+  if (ouverte !== p) delete apUi.ouverts.reste;
   ouverte = p; courant = p;
   const mien = !!p.id, col = p.list === 'col', prof = monProfil(), aff = !col && toutes(p).length && collection().length ? affinite(p, prof) : null;
   const pr = collection().filter(x => x !== p).map(x => [x, ressemblance(p, x)]).filter(x => x[1] >= 30).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -375,23 +398,24 @@ function fiche(p) {
   feuille(`<div class="f-haut"><div class="f-img"><div class="f-fl" id="ffl">${flaconSVG(p)}</div><div id="fvues"></div></div><div><h2>${esc(p.name)}</h2><p class="mais">${esc(p.house)}</p>
       <p class="faits">${[p.conc, p.size && p.size + ' ml', p.year, p.perfumer && 'par ' + p.perfumer].filter(Boolean).map(esc).join(' · ')}</p>
       ${p.kind === 'dupe' ? `<p class="tampon">Dupe${vraie ? ` ${esc(de(vraie.name))}${memeParfum(vraie, p) ? '' : ', ' + esc(vraie.house)}` : ''}</p>` : ''}
-      ${aff != null ? `<p class="aff"><b>${aff} %</b> dans tes goûts</p>` : ''}</div></div>
-    ${mien ? '' : `<div class="rang"><button class="b plein" data-a="ajouter" data-l="col">Je l'ai</button><button class="b" data-a="ajouter" data-l="ess">Je l'essaie</button><button class="b" data-a="ajouter" data-l="env">Ajouter aux envies</button></div>`}
-    ${p.list === 'env' || p.list === 'ess' ? `<div class="rang"><button class="b plein" data-a="acquis">Je l'ai acheté</button>${p.list === 'env' ? '<button class="b" data-a="ranger" data-l="ess">Je l\'essaie</button>' : '<button class="b" data-a="ranger" data-l="env">Garder en envie</button>'}</div>` : ''}
+      ${aff != null ? `<p class="aff">Dans tes goûts à <b>${aff} %</b>, d'après ses notes</p>` : ''}</div></div>
+    ${mien ? '' : `<div class="rang"><button class="b plein" data-a="ajouter" data-l="col">Je l'ai chez moi</button><button class="b" data-a="ajouter" data-l="ess">Mettre à l'essai</button><button class="b" data-a="ajouter" data-l="env">Ajouter aux envies</button></div>`}
+    ${p.list === 'env' || p.list === 'ess' ? `<div class="rang"><button class="b plein" data-a="acquis">Je l'ai acheté</button>${p.list === 'env' ? '<button class="b" data-a="ranger" data-l="ess">Mettre à l\'essai</button>' : '<button class="b" data-a="ranger" data-l="env">Garder en envie</button>'}</div>` : ''}
+    ${col ? suivi(p) : ''}
     ${mien && jumeau(p) ? `<button class="lien" data-a="original">Voir le vrai ${esc(p.name)}</button>` : ''}
     ${blocs('fiche', p)}
     ${toutes(p).length ? `<p class="recit">${esc(raconte(p))}</p>
-      <dl class="pyr">${etage('Tête', '0 à 15 min', p.top)}${etage('Cœur', '15 min à 3 h', p.heart)}${etage('Fond', '3 h et plus', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'sans pyramide publiée', p.notes)}</dl>
+      <dl class="pyr">${etage('Tête', 'premières minutes', p.top)}${etage('Cœur', 'quelques heures', p.heart)}${etage('Fond', 'ce qui reste', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'ordre non publié', p.notes)}</dl>
       ${barre(Object.entries(familles(p)).slice(0, 6))}
       <p class="prov">${PROV[p.src] || ''}${(p.sources || []).length ? ' : ' + p.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}.</p>` : `<p>Notes inconnues pour l'instant.</p><div class="rang">${mien ? '<button class="b plein" data-a="completer">Chercher dans la base</button>' : ''}<button class="b" data-a="fiche-ia" data-n="${esc(p.name)}" data-h="${esc(p.house)}">Demander au Nez</button></div>`}
     ${(p.seasons || []).length ? `<p class="quand"><b>Quand le porter</b> ${[...p.seasons.map(s => SAISONS[s]), ...(p.hours || []).map(h => MOMENTS[h])].filter(Boolean).map((x, i) => i ? bas(x) : x).join(', ')}</p>` : ''}
-    ${col ? suivi(p) : ''}
+    ${col ? reste(p) : ''}
     ${vraie && !memeParfum(vraie, p) ? blocDupes("L'original", [{...vraie, ...(originauxDe(p).find(o => memeParfum(o, vraie)) || {})}]) : ''}${orig.length ? blocDupes('Il rappelle aussi', orig) : ''}
     ${alts.length ? blocDupes(vraie ? 'Autres versions' : 'Versions moins chères', alts) : ''}
-    ${pr.length ? `<h3>Proche de ce que tu as</h3><ul class="lignes">${pr.map(([x, r]) => ligneHTML(x, `${r} % de ressemblance${enCommun(p, x).length ? ' : ' + esc(liste(enCommun(p, x).slice(0, 4).map(n => bas(nomNote(n))))) : ''}`)).join('')}</ul>` : ''}
+    ${pr.length ? `<h3>Ce qui s'en rapproche chez toi</h3><ul class="lignes">${pr.map(([x, r]) => ligneHTML(x, `${r} % de ressemblance sur le papier${enCommun(p, x).length ? ' : ' + esc(liste(enCommun(p, x).slice(0, 4).map(n => bas(nomNote(n))))) : ''}`)).join('')}</ul>` : ''}
     ${blocs('ficheBas', p)}
-    <h3>Où l'acheter</h3><div id="prix"><button class="b large" data-a="prix">Chercher les prix</button></div>
-    <p class="bout">${BOUTIQUES.map(([n, f]) => `<a href="${esc(f(encodeURIComponent(p.name + ' ' + p.house)))}" target="_blank" rel="noopener">${n}</a>`).join('')}</p>
+    ${col && !(p.level != null && p.level <= 20) ? `<details class="plus"><summary>Où le racheter</summary>` : "<h3>Où l'acheter</h3>"}<div id="prix"><button class="b large" data-a="prix">Chercher les prix</button></div>
+    <p class="bout">${BOUTIQUES.map(([n, f]) => `<a href="${esc(f(encodeURIComponent(p.name + ' ' + p.house)))}" target="_blank" rel="noopener">${n}</a>`).join('')}</p>${col && !(p.level != null && p.level <= 20) ? '</details>' : ''}
     ${mien ? `<div class="rang bas"><button class="b" data-a="modifier">Modifier la fiche</button><button class="lien danger" data-a="retirer">Retirer de ${{col: 'mon étagère', env: 'mes envies', ess: 'mes essais'}[p.list]}</button></div>` : ''}`);
   if (p.prix?.length) montrerPrix(p, {t: p.prixAt, l: p.prix}, false);
   images(p); for (const f of APRES.fiche) f(p);
@@ -399,8 +423,11 @@ function fiche(p) {
 /* dans la fiche : la photo trouvée en ligne, ou la mienne, au choix */
 async function images(p, voulu) {
   const la = () => ouverte === p && $('#ffl'), pose = (d, c, alt) => { $('#ffl').innerHTML = `<img src="${d}" class="${c ? 'coupe' : 'photo'}" alt="${esc(alt)}">`; };
-  const b = await photoBoutique(p), d = p.photoAt ? await photoDe(p) : null; if (!la()) return;
-  const moi = voulu ? voulu === 'moi' : p.photoMoi || !b;
+  const d = p.photoAt ? await photoDe(p) : null;
+  /* ma photo est déjà sur l'appareil : inutile d'attendre le réseau pour la montrer */
+  if (d && !voulu && la()) pose(d, p.photoCoupe, 'Mon flacon de ' + p.name);
+  const b = await photoBoutique(p); if (!la()) return;
+  const moi = voulu ? voulu === 'moi' : p.photoMoi || !b || (!!d && mieuxChezMoi(p, b));
   if (moi && d) pose(d, p.photoCoupe, 'Mon flacon de ' + p.name); else if (b) pose(b.d, b.coupe, 'Flacon de ' + p.name);
   $('#fvues').innerHTML = moi && d ? (p.photoSrc ? `<small>Photo : <a href="${url(p.photoSrc.l)}" target="_blank" rel="noopener">${esc(p.photoSrc.s)}</a></small>` : '') : b ? `<small>Photo : <a href="${url(b.l)}" target="_blank" rel="noopener">${esc(b.s)}</a></small>${p.id ? '<button class="lien" data-a="autre">Autre photo</button>' : ''}` : `<small>Pas de photo trouvée, voici un dessin.</small>${p.id ? '<button class="lien" data-a="modifier">Ajouter une photo</button>' : ''}`;
   if (b && d && !p.photoSrc) $('#fvues').insertAdjacentHTML('beforeend', `<button class="lien" data-a="vue" data-k="${moi ? 'bout' : 'moi'}">${moi ? 'Photo officielle' : 'Ma photo'}</button>`);
@@ -412,19 +439,23 @@ function usure(p) {
   return {ports: n.length, reste: ml > 0 && p.level != null ? Math.floor(ml * p.level / 100 * SPRAYS_ML / Math.max(1, moy)) : null, parPort: prix > 0 && n.length ? prix / n.length : null};
 }
 function suivi(p) {
-  const auj = portsDuJour().some(j => j.p === p.id), n = (p.worn || []).length, u = usure(p);
+  const auj = portsDuJour().some(j => j.p === p.id), n = (p.worn || []).length;
   return `<section class="suivi"><fieldset class="avis"><legend>Mon avis</legend>${[1, 2, 3, 4, 5].map(i => `<button data-a="noter" data-v="${i}" aria-pressed="${p.rating === i}" class="${i <= p.rating ? 'on' : ''}" aria-label="${i} sur 5">${i}</button>`).join('')}<span>${['Pas encore noté', 'Je n’aime pas', 'Bof', 'Bien', 'J’adore', 'Ma signature'][p.rating || 0]}</span></fieldset>
-    <div class="porte"><button class="b${auj ? '' : ' plein'}" data-a="porter" data-id="${esc(p.id)}">${auj ? 'Porté aujourd’hui (annuler)' : 'Je le porte aujourd’hui'}</button><span>${n ? `Porté ${n} jour${n > 1 ? 's' : ''}, le dernier le ${dateFR(p.worn[n - 1] + 'T12:00')}` : 'Jamais noté comme porté'}</span></div>
-    <label class="niv">Niveau restant <output>${p.level == null ? 'non renseigné' : Math.round(p.level) + ' %'}</output><input type="range" min="0" max="100" step="1" value="${p.level ?? 100}" data-c="niveau"></label>
+    <div class="porte"><button class="b${auj ? '' : ' plein'}" data-a="porter" data-id="${esc(p.id)}">${auj ? 'Porté aujourd’hui (annuler)' : 'Je le porte aujourd’hui'}</button><span>${n ? `Porté ${n} jour${n > 1 ? 's' : ''}, le dernier le ${dateFR(p.worn[n - 1] + 'T12:00')}` : 'Pas encore dans ton carnet'}</span></div></section>`;
+}
+function reste(p) {
+  const u = usure(p), ouvert = apUi.ouverts.reste ?? (p.level != null && p.level <= 20);
+  return `<section class="reste"><label class="com">Mes impressions<textarea data-c="comment" rows="2" placeholder="Compliments reçus, tenue, souvenir…">${esc(p.comment)}</textarea></label>
+    <details class="plus" data-ap="reste"${ouvert ? ' open' : ''}><summary>Ce qu’il en reste${p.level == null ? '' : ` : ${Math.round(p.level)} %`}</summary>
+    <label class="niv">Niveau restant <output>${p.level == null ? 'fais glisser pour l’indiquer' : Math.round(p.level) + ' %'}</output><input type="range" min="0" max="100" step="1" value="${p.level ?? 100}" data-c="niveau" aria-label="Niveau restant"></label>
     ${p.level === 0 ? '<p>Flacon fini : je ne te le propose plus. Remonte le niveau si tu le rachètes.</p>' : p.level != null && p.level <= 20 ? '<p><b>Bientôt vide.</b> Regarde les prix plus bas si tu veux le racheter.</p>' : ''}
     <div class="deux"><label class="com">Contenance (ml)<input data-c="contenance" inputmode="decimal" value="${esc(p.size)}" placeholder="50"></label><label class="com">Prix payé (€)<input data-c="paye" inputmode="decimal" value="${esc(p.price)}" placeholder="30"></label></div>
-    ${u.reste != null || u.parPort != null ? `<p class="def">${[u.reste != null ? `Il te reste environ ${u.reste} jour${u.reste > 1 ? 's' : ''} de parfum` : '', u.parPort != null ? `chaque port revient pour l'instant à ${euro(u.parPort)}` : ''].filter(Boolean).join(', ')}.</p>` : '<p class="def">Avec la contenance, je peux estimer ce qu’il te reste et baisser le niveau à chaque port.</p>'}
-    <label class="com">Mes impressions<textarea data-c="comment" rows="2" placeholder="Compliments reçus, tenue, souvenir…">${esc(p.comment)}</textarea></label></section>`;
+    ${u.reste != null || u.parPort != null ? `<p class="def">${[u.reste != null ? `Tu peux encore le porter environ ${u.reste} jour${u.reste > 1 ? 's' : ''}` : '', u.parPort != null ? `Chaque utilisation te revient pour l'instant à ${euro(u.parPort)}` : ''].filter(Boolean).join('. ')}.</p>` : '<p class="def">Règle le niveau et indique la contenance : j’estimerai ce qu’il te reste, et le niveau baissera chaque fois que tu le portes.</p>'}</details></section>`;
 }
 function montrerPrix(p, r, frais = true) {
   const z = $('#prix'); if (!z || ouverte !== p) return;
   z.innerHTML = `${r.l.length ? `<ul class="prix">${r.l.map(o => `<li>${o.u ? `<a href="${url(o.u)}" target="_blank" rel="noopener">` : '<span>'}${/^https:\/\/www\.tendance-parfums\.com\//.test(o.img || '') ? `<img src="${esc(o.img)}" alt="" loading="lazy">` : ''}<span>${esc(o.titre || o.boutique)}<small>${esc(o.contenance || 'Tendance Parfums')}</small></span><b>${o.des ? 'dès ' : ''}${euro(o.prix)}</b>${o.u ? '</a>' : '</span>'}</li>`).join('')}</ul><p class="prov">Prix relevés le ${dateFR(r.t)}, à confirmer sur le site.${(r.sources || []).length ? ' Sources : ' + r.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}</p>` : `<p class="def">Pas trouvé chez Tendance Parfums, la boutique que l'appli sait lire. Essaie les liens ci-dessous${S.geminiKey ? ' ou la recherche du Nez' : ''}.</p>`}
-    <div class="rang">${frais ? '' : '<button class="b" data-a="prix">Actualiser les prix</button>'}${S.geminiKey ? '<button class="b" data-a="prix-ia">Comparer avec le Nez</button>' : ''}</div>`;
+    <div class="rang">${frais ? '' : '<button class="b" data-a="prix">Actualiser les prix</button>'}${S.geminiKey ? '<button class="b" data-a="prix-ia">Chercher ailleurs avec le Nez</button>' : ''}</div>`;
 }
 async function lancerPrix(ia) {
   const p = ouverte, z = $('#prix'); z.innerHTML = '<p class="charge">Je regarde les prix…</p>';
@@ -458,7 +489,7 @@ function formulaire(p) {
     <p class="def">Notes séparées par des virgules, en français.</p>${Object.entries(MODELE_NOTES).map(([k, l]) => champ(k, l, (p[k] || []).map(nomNote).join(', '))).join('')}
     <label>Famille<select name="family"><option value="">D'après les notes</option>${Object.entries(FAMILLES).map(([k, f]) => `<option value="${k}"${p.family === k ? ' selected' : ''}>${esc(f.n)}</option>`).join('')}</select></label>
     <fieldset class="choix"><legend>Saisons</legend>${Object.entries(SAISONS).map(([k, l]) => `<label><input type="checkbox" name="s_${k}"${(p.seasons || []).includes(k) ? ' checked' : ''}>${l}</label>`).join('')}</fieldset>
-    <label class="b">${p.photoAt ? 'Changer ma photo' : 'Ajouter ma photo'}<input type="file" accept="image/*" name="photo" hidden data-c="nomfichier"></label>
+    <label class="b">${p.photoAt ? 'Changer ma photo' : 'Ajouter ma photo'}<input type="file" accept="image/*" name="photo" class="cache" data-c="nomfichier"></label>
     <label>Ou l'adresse d'une photo, ou de la fiche en boutique<input name="lienphoto" type="url" inputmode="url" placeholder="https://"></label>
     <button class="b plein large">Enregistrer</button></form>`);
   ouverte = p;
@@ -486,7 +517,7 @@ async function reduire(fichier, max = 900) {
   return c.toDataURL('image/jpeg', .84);
 }
 const poserPhoto = async (p, fichier) => rangerPhoto(p, await reduire(fichier), false);
-async function rangerPhoto(p, d, coupe) { p.photoAt = p.updatedAt = now(); p.photoCoupe = coupe; p.photoMoi = true; delete p.photoSrc; await idb.set('img:' + p.id, {at: p.photoAt, d}); }
+async function rangerPhoto(p, d, coupe) { p.photoAt = p.updatedAt = now(); p.photoCoupe = coupe; p.photoMoi = true; p.photoOff = false; delete p.photoSrc; await idb.set('img:' + p.id, {at: p.photoAt, d}); }
 async function photoDe(p) {
   const l = await idb.get('img:' + p.id).catch(() => null);
   if (l && l.at >= p.photoAt) return l.d;
@@ -502,7 +533,7 @@ async function surPhoto(fichier) {
     const l = await lirePhoto(await reduire(fichier, 1600)); ui.lus = l;
     feuille(l.length ? `<h2>${l.length} parfum${l.length > 1 ? 's' : ''} sur la photo</h2><p class="def">Décoche ce qui est faux. Les notes seront cherchées dans la base.</p><form data-f="lus" class="form lus"><fieldset class="choix"><legend>Je les range dans</legend>${[['col', 'Mon étagère'], ['ess', 'Mes essais'], ['env', 'Mes envies']].map(([k, t], i) => `<label><input type="radio" name="ou" value="${k}"${i ? '' : ' checked'}>${t}</label>`).join('')}</fieldset>${l.map((x, i) => { const a = possede({name: x.nom, house: x.maison}); return `<label><input type="checkbox" name="i${i}"${a?.list === 'col' ? ' disabled' : ' checked'}><span><b>${esc(x.nom)}</b> ${esc(x.maison || '')}${x.dupe ? ', dupe' : ''}${a ? ` (${{col: 'déjà sur ton étagère', env: 'dans tes envies', ess: 'dans tes essais'}[a.list]})` : x.sur === false ? ' (à vérifier)' : ''}</span></label><button type="button" class="lien" data-a="ouvrir" data-n="${esc(x.nom)}" data-h="${esc(x.maison || '')}">Voir sa fiche</button>`; }).join('')}<button class="b plein large">Ajouter</button></form>`
       : '<h2>Rien de lisible</h2><p>Reprends la photo de face, avec les étiquettes bien nettes.</p>');
-  } catch (e) { feuille(`<h2>La photo n'a pas pu être lue</h2><p class="err">${esc(e.message)}</p>`); }
+  } catch (e) { feuille(`<h2>La photo n'a pas pu être lue</h2><p class="err">${e.name === 'InvalidStateError' || /decod/i.test(e.message) ? 'Ce format de photo ne s’ouvre pas ici. Choisis un JPEG, ou fais une capture d’écran de la photo.' : esc(e.message)}</p>`); }
 }
 async function ajouterLus(f) {
   const l = ui.lus.filter((x, i) => f.elements['i' + i]?.checked && !f.elements['i' + i].disabled), ou = f.elements.ou.value, bt = f.querySelector('.plein'); bt.disabled = true; bt.textContent = 'Je cherche les notes…';
@@ -513,7 +544,7 @@ async function ajouterLus(f) {
 /* ---------- synchro GitHub ---------- */
 async function gh(chemin, opts = {}) {
   const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(S.ghOwner)}/${encodeURIComponent(S.ghRepo)}/contents/${chemin}`, {
-    method: opts.method || 'GET', cache: 'no-store', body: opts.body ? JSON.stringify(opts.body) : undefined,
+    method: opts.method || 'GET', cache: 'no-store', signal: AbortSignal.timeout(25000), body: opts.body ? JSON.stringify(opts.body) : undefined,
     headers: {Authorization: 'Bearer ' + S.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
   });
   const d = await r.json().catch(() => ({}));
@@ -579,7 +610,7 @@ async function synchro(manuel = false, essai = 0) {
   if (enSynchro) { encore = true; return false; }
   enSynchro = true; point('va'); let ok = false;
   try {
-    let f = null; try { f = await gh('data.json'); } catch (e) { if (e.status !== 404) throw e; await fetch(`https://api.github.com/repos/${S.ghOwner}/${S.ghRepo}`, {headers: {Authorization: 'Bearer ' + S.ghToken}}).then(r => { if (!r.ok) throw Object.assign(new Error('introuvable'), {status: 404}); }); }
+    let f = null; try { f = await gh('data.json'); } catch (e) { if (e.status !== 404) throw e; await fetch(`https://api.github.com/repos/${S.ghOwner}/${S.ghRepo}`, {signal: AbortSignal.timeout(25000), headers: {Authorization: 'Bearer ' + S.ghToken}}).then(r => { if (!r.ok) throw Object.assign(new Error('introuvable'), {status: 404}); }); }
     /* au-delà de 1 Mo GitHub ne renvoie plus le contenu : mieux vaut s'arrêter que l'écraser */
     if (f && !f.content) throw new Error('la collection est devenue trop lourde pour GitHub');
     const dist = f ? migrer(JSON.parse(deB64(f.content)), etat.journal) : null, avant = stable(etat);
@@ -595,7 +626,7 @@ async function synchro(manuel = false, essai = 0) {
     if (manuel) dire1('Collection synchronisée');
   } catch (e) {
     if ((e.status === 409 || e.status === 422) && essai < 3) { enSynchro = false; return synchro(manuel, essai + 1); }
-    point('ko'); if (manuel || e.status === 401) dire1(e.status === 401 ? 'Jeton GitHub refusé ou expiré' : e.status === 404 || e.status === 403 ? `Ce jeton n'a pas accès au dépôt ${S.ghRepo}` : 'Synchronisation impossible : ' + e.message, 6000);
+    point('ko'); if (manuel || e.status === 401) dire1(e.status === 401 ? 'Jeton GitHub refusé ou expiré' : e.status === 404 || e.status === 403 ? `Ce jeton n'a pas accès au dépôt ${S.ghRepo}` : /Timeout|Abort|Failed to fetch|Load failed|NetworkError/i.test(e.name + e.message) ? 'GitHub ne répond pas. Vérifie ta connexion, puis réessaie.' : 'Synchronisation impossible : ' + e.message, 6000);
   }
   enSynchro = false; if (encore) { encore = false; clearTimeout(minuteur); minuteur = setTimeout(() => synchro(), 1500); }
   return ok;
@@ -604,23 +635,26 @@ async function synchro(manuel = false, essai = 0) {
 /* ---------- réglages ---------- */
 function reglages() {
   let vest = false; try { vest = !!JSON.parse(localStorage.getItem('vs_settings') || '{}').geminiKey; } catch {}
-  feuille(`<h2>Réglages</h2><form data-f="reglages" class="form">
+  feuille(`<h2>Réglages</h2>${S.ghToken ? '<button class="b large te-lien" data-a="te-montrer">Brancher mon téléphone</button>' : `<p class="def">Ta collection est déjà sur un autre appareil ?</p><div class="rang">${teAccueil()}</div>`}<form data-f="reglages" class="form">
     ${vest && !S.geminiKey ? '<p class="astuce">Ton Vestiaire a déjà une clé Gemini sur cet appareil. <button type="button" class="b" data-a="vestiaire">La reprendre ici</button></p>' : ''}
-    <h3>Ma collection</h3><p class="def">Elle vit dans ton dépôt privé <b>${esc(S.ghRepo)}</b>. Crée un <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">jeton GitHub</a> limité à ce dépôt, avec « Contents : Read and write ».</p>
+    <h3>Ma collection</h3><p class="def">Elle est enregistrée sur cet appareil. Pour la retrouver ailleurs, relie ton dépôt privé <b>${esc(S.ghRepo)}</b> : crée un <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">jeton GitHub</a> limité à ce dépôt, avec « Contents : Read and write ».</p>
     <label>Jeton GitHub<input type="password" name="ghToken" value="${esc(S.ghToken)}" autocomplete="off" placeholder="github_pat_…"></label>
     <h3>L'IA du Nez</h3><p class="def">Pour la discussion, la photo et les parfums introuvables. Clé gratuite sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
     <label>Clé Gemini<input type="password" name="geminiKey" value="${esc(S.geminiKey)}" autocomplete="off"></label>
     <label>Ville, pour le parfum du jour<input name="lieu" value="${esc(S.lieu)}"></label>
     <p class="def">Les clés restent sur cet appareil.</p><button class="b plein large">Enregistrer</button></form>
-    <h3>Sauvegarde</h3><div class="rang"><button class="b" data-a="synchro">Synchroniser</button><button class="b" data-a="exporter">Exporter</button><label class="b">Importer<input type="file" accept="application/json,.json" data-c="importer" hidden></label></div>
+    <h3>Sauvegarde</h3><div class="rang"><button class="b" data-a="synchro">Synchroniser</button><button class="b" data-a="exporter">Exporter</button><label class="b">Importer<input type="file" accept="application/json,.json" data-c="importer" class="cache"></label></div>
     ${etat.exclus?.length ? `<p class="def">${etat.exclus.length} parfum${etat.exclus.length > 1 ? 's écartés' : ' écarté'} des conseils. <button class="lien" data-a="reproposer">${etat.exclus.length > 1 ? 'Les proposer' : 'Le proposer'} à nouveau</button></p>` : ''}
-    <p class="prov">Compositions : <a href="https://www.scento.com/developers/perfume-api" target="_blank" rel="noopener">Scento Perfume API</a>. Photos : Scento, parfumeries en ligne et Open Beauty Facts. Prix : Tendance Parfums. Les rapprochements dupe et original viennent d'avis publiés, pas des marques.</p>`);
+    <p class="prov">Compositions : <a href="https://www.scento.com/developers/perfume-api" target="_blank" rel="noopener">Scento Perfume API</a>. Photos : Scento, parfumeries en ligne et Open Beauty Facts. Prix : Tendance Parfums. Les rapprochements entre dupes et originaux viennent de sites d'avis, parfois du vendeur du dupe.</p>`);
 }
 async function garderForm(f) {
   const d = new FormData(f), v = k => String(d.get(k) || '').trim(), lieu = v('lieu');
-  S.ghToken = v('ghToken'); S.geminiKey = v('geminiKey');
+  /* une clé collée peut traîner des espaces ou des caractères invisibles */
+  const cle = k => v(k).replace(/[^\x21-\x7e]/g, ''), jeton = cle('ghToken');
+  if (jeton && !/^(github_pat_|gh[a-z]_)/.test(jeton)) return dire1(/^(AIza|AQ\.)/.test(jeton) ? 'C’est ta clé Gemini : elle va dans le champ du dessous' : 'Un jeton GitHub commence par github_pat_', 6000);
+  S.ghToken = jeton; S.geminiKey = cle('geminiKey');
   if (lieu && lieu !== S.lieu) try {
-    const g = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=' + encodeURIComponent(lieu))).json()).results?.[0];
+    const g = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=' + encodeURIComponent(lieu), {signal: AbortSignal.timeout(10000)})).json()).results?.[0];
     if (g) { Object.assign(S, {lieu: g.name, lat: +g.latitude.toFixed(2), lon: +g.longitude.toFixed(2)}); ui.meteo = null; } else dire1('Ville introuvable');
   } catch { dire1('Ville non vérifiée, réessaie plus tard'); }
   garderReglages();
@@ -631,7 +665,7 @@ async function garderForm(f) {
 /* ---------- actions ---------- */
 const A = {
   fermer, reglages, synchro: () => synchro(true), fiche: b => fiche(parId(b.dataset.id)), ouvrir: b => ouvrir(b.dataset.n, b.dataset.h, b.dataset.id), note: b => ouvrirNote(b.dataset.k),
-  liste: b => { ui.liste = b.dataset.k; ui.filtre = 'tous'; rendre(); }, filtre: b => { ui.filtre = b.dataset.k; rendre(); },
+  liste: b => { ui.liste = b.dataset.k; ui.filtre = 'tous'; rendre(); }, filtre: b => { ui.filtre = b.dataset.k; rendre(); }, outils: () => { ui.outils = !(ui.outils || ui.filtre !== 'tous'); if (!ui.outils) ui.filtre = 'tous'; rendre(); }, orgue: b => { ui.orgue = b.dataset.k; rendre(); },
   q: b => { fermer(); rechercher(b.dataset.q); const i = $('.cherche input'); if (i) i.value = b.dataset.q; },
   manuel: b => formulaire({name: b.dataset.n || '', house: b.dataset.h || '', list: 'col'}), modifier: () => formulaire(ouverte),
   'demander-fiche': () => ficheParIA(ui.q, ''), 'fiche-ia': async b => {
@@ -653,10 +687,10 @@ const A = {
   reproposer: () => { etat.exclus = []; etat.exAt = now(); ui.conseils = {}; garder(); reglages(); dire1('Ils reviendront dans les conseils'); },
   acquis: () => { const p = ouverte; changer(p, {list: 'col', level: 100}); p.addedAt = now(); ui.conseils = {}; garder(); rendre(); fiche(p); dire1('Rangé sur ton étagère'); },
   retirer: b => { if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const p = ouverte; etat.tomb[p.id] = apres(p.updatedAt); etat.items = etat.items.filter(x => x !== p); idb.del('img:' + p.id).catch(() => {}); ui.conseils = {}; garder(); fermer(); rendre(); dire1(p.name + ' retiré'); },
-  vue: b => { const p = ouverte; p.photoMoi = b.dataset.k === 'moi'; p.updatedAt = now(); images(p, b.dataset.k); garder(); rendre(); },
-  autre: b => { const p = ouverte; b.disabled = true; b.textContent = 'Je cherche…'; p.photoSaut = (p.photoSaut || 0) + 1; p.updatedAt = now(); images(p, 'bout').then(() => rendre()); garder(); },
+  vue: b => { const p = ouverte; p.photoMoi = b.dataset.k === 'moi'; p.photoOff = !p.photoMoi; p.updatedAt = now(); images(p, b.dataset.k); garder(); rendre(); },
+  autre: b => { const p = ouverte; b.disabled = true; b.textContent = 'Je cherche…'; p.photoSaut = (p.photoSaut || 0) + 1; p.photoMoi = false; p.photoOff = true; p.updatedAt = now(); images(p, 'bout').then(() => rendre()); garder(); },
   noter: b => { const p = ouverte, v = +b.dataset.v; changer(p, {rating: p.rating === v ? 0 : v}); ui.conseils = {}; garder(); majSuivi(p); },
-  porter: b => { const p = parId(b.dataset.id), j = portsDuJour().filter(x => x.p === p.id).pop(); if (j) oterPort(j); else porter(p); if ($('#feuille').open) majSuivi(p); rendre(); dire1(j ? 'Annulé' : `Bonne journée avec ${p.name}`); },
+  porter: b => { const p = parId(b.dataset.id), j = portsDuJour().filter(x => x.p === p.id).pop(); if (j) oterPort(j); else porter(p); if ($('#feuille').open) majSuivi(p); rendre(); dire1(j ? 'Annulé' : `${new Date().getHours() >= 17 || new Date().getHours() < 5 ? 'Bonne soirée' : 'Bonne journée'} avec ${p.name}`); },
   gout: b => { const k = b.dataset.k, v = +b.dataset.v; if (etat.gouts[k] === v) delete etat.gouts[k]; else etat.gouts[k] = v; etat.gAt = now(); ui.conseils = {}; garder(); ouvrirNote(k); rendre(); },
   mode: b => { ui.mode = b.dataset.k; rendre(); }, relancer: () => { delete ui.conseils[ui.mode]; rendre(); },
   envie: async b => { b.disabled = true; const {n, h} = b.dataset, p = await portrait(n, h).catch(() => null); const x = ajouterSansRelancer(p || {name: n, house: h, src: ''}); b.textContent = x.list === 'col' ? 'Déjà sur ton étagère' : 'Dans tes envies'; },
@@ -668,7 +702,7 @@ const A = {
 };
 const RANGE = {col: 'Rangé sur ton étagère', env: 'Ajouté à tes envies', ess: "Ajouté à tes essais"};
 function ajouterSansRelancer(p) { const c = ui.conseils, x = ajouter(p, 'env'); ui.conseils = c; return x; }
-function majSuivi(p) { const z = $('.suivi'); if (z && ouverte === p) z.outerHTML = suivi(p); const f = $('#ffl svg'); if (f) f.outerHTML = flaconSVG(p); }
+function majSuivi(p) { if (ouverte !== p) return; const z = $('#feuille .suivi:not(.ac-essai)'), r = $('.reste'); if (z) z.outerHTML = suivi(p); if (r) r.outerHTML = reste(p); const f = $('#ffl svg'); if (f) f.outerHTML = flaconSVG(p); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-vue]');
   if (b) { if (b.dataset.vue) { fermer(); aller(b.dataset.vue); } else A[b.dataset.a]?.(b); return; }
@@ -686,7 +720,7 @@ function assainir(x) {
   for (const k of ['id', 'name', 'house', 'conc', 'family', 'src', 'size', 'price', 'comment', 'page', 'perfumer', 'year']) y[k] = txt(x[k]);
   for (const k of ['top', 'heart', 'base', 'notes', 'words', 'seasons', 'hours', 'worn']) y[k] = tx(x[k]);
   for (const k of ['photoAt', 'photoUp', 'photoSaut', 'addedAt', 'updatedAt']) if (x[k]) y[k] = t(x[k]);
-  for (const k of ['photoCoupe', 'photoMoi']) if (k in x) y[k] = !!x[k];
+  for (const k of ['photoCoupe', 'photoMoi', 'photoOff']) if (k in x) y[k] = !!x[k];
   if (x.ref?.name) y.ref = {name: txt(x.ref.name), house: txt(x.ref.house)};
   if (x.photoSrc?.l) y.photoSrc = {s: txt(x.photoSrc.s), l: txt(x.photoSrc.l)};
   y.sources = (Array.isArray(x.sources) ? x.sources : []).filter(s => s && s.u).map(s => ({l: txt(s.l), u: txt(s.u)})).slice(0, 8);
@@ -723,11 +757,14 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => { if (e.target.dataset.c === 'niveau') { $('.niv output').textContent = e.target.value + ' %'; const f = $('#ffl svg'); if (f) f.outerHTML = flaconSVG({...ouverte, level: +e.target.value}); } });
 /* l'événement arrive en différé : une fiche rouverte entre-temps garde la main */
-$('#feuille').addEventListener('close', () => { if (!$('#feuille').open) ouverte = courant = null; });
-addEventListener('hashchange', () => aller(location.hash.slice(1)));
+$('#feuille').addEventListener('close', () => { if ($('#feuille').open) return; document.body.append(TOAST); ouverte = courant = null; if (history.state?.feuille) history.back(); });
+addEventListener('popstate', () => { if (!history.state?.feuille) fermer(); });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v !== ui.vue) aller(v); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) idb.set('etat', etat).catch(() => {}); else synchro(); });
 
 addEventListener('DOMContentLoaded', async () => {
+  /* les polices ne retardent pas l'affichage */
+  document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', crossOrigin: 'anonymous', href: 'https://fonts.googleapis.com/css2?family=Oranienbaum&family=Hanken+Grotesk:wght@400;500;650&display=swap'}));
   const e = await idb.get('etat').catch(() => null); if (e) { delete etat.journal; etat = migrer({...etat, ...e}); recalculer(); }
   navigator.storage?.persist?.().catch(() => {});
   aller(location.hash.slice(1) || 'etagere'); synchro();

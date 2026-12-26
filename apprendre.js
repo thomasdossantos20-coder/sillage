@@ -35,7 +35,7 @@ const AP_PAUSE = 'sg_ap_plustard';
 const apEnPause = () => { let t = apUi.pause; try { t = Math.max(t, +localStorage.getItem(AP_PAUSE) || 0); } catch {} return now() - t < 7 * JOUR; };
 BLOCS.etagere.push(() => {
   const n = apSansAvis().length; if (n < 3 || apEnPause()) return '';
-  return `<section class="ap-invite"><p><b>${n} flacons sans avis.</b> ${n > 12 ? 'Quelques minutes suffisent' : 'Une minute suffit'}, et les conseils deviennent plus justes.</p><div class="rang"><button class="b plein" data-a="ap-avis">Commencer</button><button class="lien" data-a="ap-plustard">Plus tard</button></div></section>`;
+  return `<section class="ap-invite"><p><b>${n} flacons sans avis.</b> Dis-moi lesquels tu aimes, je choisirai mieux.</p><div class="rang"><button class="b" data-a="ap-avis">Les noter</button><button class="lien ap-x" data-a="ap-plustard" aria-label="Plus tard">Plus tard</button></div></section>`;
 });
 function apAvis() {
   const s = apUi.avis; if (!s) return;
@@ -305,10 +305,10 @@ function apBilan() {
   feuille(`<h2>${l.length ? 'Voilà, ton nez a travaillé' : 'Ce sera pour une autre fois'}</h2>${l.length ? '<p class="def">Reconnaître une note vient à force de la sentir. Reviens quand tu veux.</p>' : ''}
     ${rang('Tu les reconnais', su)}${rang('À sentir de nouveau', revoir)}<div class="rang"><button class="b plein" data-a="fermer">Fermer</button><button class="b" data-a="ap-quiz">D’autres questions</button></div>`);
 }
-const apBlocQuiz = () => apQuizPossible() ? '<section class="ap-bloc"><h2>Quiz des notes</h2><p>Quelques questions sur tes propres flacons, sans score.</p><button class="b" data-a="ap-quiz">Entraîne ton nez</button></section>' : '';
+const apBlocQuiz = () => apQuizPossible() ? '<section class="ap-bloc"><h2>Quiz des notes</h2><p>Quelques questions sur tes propres flacons, sans score.</p><button class="b" data-a="ap-quiz">Commencer le quiz</button></section>' : '';
 
 /* ---------- assemblage ---------- */
-BLOCS.orgue.push(() => `<div class="ap-blocs">${apBlocAimes()}${apBlocManques()}${apBlocQuiz()}${apBlocDoutes()}</div>`);
+BLOCS.orgue.push(o => `<div class="ap-blocs">${o === 'gouts' ? apBlocAimes() + apBlocManques() : apBlocQuiz() + apBlocDoutes()}</div>`);
 Object.assign(A, {
   'ap-plustard': () => { apUi.pause = now(); try { localStorage.setItem(AP_PAUSE, now()); } catch {} rendre(); dire1('D’accord, je te le redemande dans une semaine'); },
   'ap-avis': () => { const l = apSansAvis(); if (!l.length) return; courant = {}; apUi.avis = {ids: l.map(p => p.id), i: 0}; apAvis(); },
