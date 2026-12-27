@@ -3,7 +3,7 @@ const nez=fs.readFileSync(A+'nez.js','utf8');const pris=['plat','mots'].map(n=>n
 const c=vm.createContext({console});vm.runInContext(pris+'\n'+fs.readFileSync(A+'catalogue.js','utf8').replace("'use strict';",'')+'\nthis.x={plat,mots,ctConc,ctMaison,ctNom,ctPaquet}',c);const {plat,mots,ctConc,ctMaison,ctNom}=c.x;
 const DEV={EUR:1,USD:1.0695,CAD:1.5362};const cur=f=>/sykz|bplatz|crivelli/.test(f)?'EUR':/ca\.json/.test(f)?'CAD':'USD';
 const HORS=/sample|[ée]chantillon|decant|\bsets?\b|coffret|gift|\bpack\b|\bpcs?\b|piece|body|lotion|deo\b|deod|d[ée]odor|hair|cheveux|candle|bougie|soap|savon|cream|cr[èe]me|\bgel\b|incense|encens|diffuser|diffuseur|bakhoor|bukhoor|\bmini|kit\b|bundle|brume|\bmist\b|after ?shave|balm|baume|shampo|wash|douche|refill|recharge|\boil\b|huile|talc|powder|discovery|d[ée]couverte|room|int[ée]rieur|keychain|book|serum|mask|roll-?on|empty|\bcpo\b|attar|lait|pouch|vial|travel|lip|nail|mascara|makeup|sunscreen|cleanser|toner|\bx ?\d|\d ?x\b|\+/i;
-const brut=[];for(const f of fs.readdirSync('.').filter(f=>f.endsWith('.json')&&!/^(idx|notes)/.test(f)))for(const x of JSON.parse(fs.readFileSync(f)))brut.push({...x,f:f.replace('.json','').replace('www.','')});
+const brut=[];for(const f of fs.readdirSync('.').filter(f=>f.endsWith('.json')&&!/^(idx|notes|b-|e-|base|final|inspi)/.test(f)))for(const x of JSON.parse(fs.readFileSync(f)))brut.push({...x,f:f.replace('.json','').replace('www.','')});
 // maisons connues : citées par au moins deux boutiques
 const vu={};for(const x of brut){const k=ctMaison(x.v).join(' ');if(k)(vu[k]=vu[k]||new Set()).add(x.f)}
 const connues=Object.keys(vu).filter(k=>vu[k].size>=2&&k.length>2).sort((a,b)=>b.length-a.length);const set=new Set(connues);

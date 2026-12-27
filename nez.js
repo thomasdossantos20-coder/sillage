@@ -277,10 +277,10 @@ function lireJSON(t) {
   if (a >= 0 && b > a) try { return JSON.parse(t.slice(a, b + 1)); } catch {}
   throw new Error("La réponse de l'IA est illisible, réessaie");
 }
-async function gemini(contenus, {systeme, web = false, json = true, temperature = .4} = {}) {
+async function gemini(contenus, {systeme, web = false, json = true, temperature = .4, modeles = MODELES} = {}) {
   if (!S.geminiKey) { const e = new Error('Ajoute ta clé Gemini dans les réglages'); e.cle = true; throw e; }
   let err; const limite = Date.now() + 75000;
-  for (const avecWeb of web ? [true, false] : [false]) for (const m of MODELES) {
+  for (const avecWeb of web ? [true, false] : [false]) for (const m of new Set(modeles)) {
     let r; if (Date.now() > limite) throw err || new Error('Gemini met trop de temps, réessaie');
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
@@ -305,7 +305,7 @@ async function gemini(contenus, {systeme, web = false, json = true, temperature 
   throw err || new Error('Gemini indisponible');
 }
 const dire = (texte, ...images) => [{role: 'user', parts: [{text: texte}, ...images.map(i => ({inline_data: {mime_type: 'image/jpeg', data: i.split(',')[1]}}))]}];
-const NEZ = `Tu es un nez : un parfumeur expérimenté, passé par Grasse, qui conseille une personne débutante. Tu parles français, tu tutoies, tu restes concret (à quoi ça ressemble, quand le porter) et tu expliques tout mot technique. Tu n'inventes jamais une note, un prix ou un parfum : si tu n'es pas sûr, tu le dis. Un « dupe » s'inspire d'un original, ce n'est pas le même parfum. Repères : une eau de parfum se dose à 2 ou 3 sprays, une eau de toilette à un de plus, un extrait à 1 ou 2, un de moins quand il fait chaud ou en lieu fermé. Pour superposer : deux flacons, le plus fort d'abord, un seul spray d'un parfum très puissant. Ne donne jamais de tenue chiffrée ni de pourcentage de compatibilité.`;
+const NEZ = `Tu es un nez : un parfumeur expérimenté, passé par Grasse, qui conseille une personne débutante. Tu parles français, tu tutoies, tu restes concret (à quoi ça ressemble, quand le porter) et tu expliques tout mot technique. Tu n'inventes jamais une note, un prix ou un parfum : si tu n'es pas sûr, tu le dis. Un « dupe » s'inspire d'un original, ce n'est pas le même parfum. Repères : une eau de parfum se dose à 2 ou 3 sprays, une eau de toilette à un de plus, un extrait à 1 ou 2, un de moins quand il fait chaud ou en lieu fermé. Pour superposer : deux flacons au plus, un seul des deux a le premier rôle, l'autre est plus simple et plus léger ; jamais deux parfums puissants, deux gourmands denses ou deux ambrés lourds ensemble ; le plus fort d'abord, un seul spray ; si rien ne s'y prête, conseille de les porter seuls. Ne donne jamais de tenue chiffrée ni de pourcentage de compatibilité.`;
 const FORMAT_FICHE = `{"trouve":true,"nom":"","maison":"","concentration":"","tete":[],"coeur":[],"fond":[],"notes":[],"famille":"une clé parmi ${Object.keys(FAMILLES).join('|')}","saisons":["spring|summer|autumn|winter"],"moments":["day|evening|night"],"inspire_de":{"nom":"","maison":""}}`;
 const tab = x => Array.isArray(x) ? x.filter(y => typeof y === 'string' && y.trim()).slice(0, 14) : [];
 async function ficheIA(name, house) {

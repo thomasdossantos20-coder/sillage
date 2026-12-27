@@ -21,7 +21,7 @@ const garderReglages = () => { try { localStorage.setItem('sg_reglages', JSON.st
 /* journal : un port par entrée {id, p: parfum, avec: second parfum, d: jour, h: 'jour'|'soir', occ, sprays, tenue, fort, compl, at}
    accords : superpositions essayées {id: 'a+b', a, b, avis: 1|-1, note, at} */
 let etat = {items: [], tomb: {}, gouts: {}, gAt: 0, exclus: [], exAt: 0, journal: [], accords: [], vers: {}, updatedAt: 0};
-const ui = {vue: 'porter', liste: 'col', filtre: 'tous', tri: 'ajout', outils: false, toutVoir: false, q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
+const ui = {vue: 'porter', liste: 'col', f: null, bilan: false, tri: 'ajout', toutVoir: false, q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
 try { ui.chat = JSON.parse(localStorage.getItem('sg_chat') || '[]'); } catch {}
 let minuteur;
 async function garder(sync = true) {
@@ -92,7 +92,7 @@ function dire1(t, ms = 3200) { const e = TOAST, d = $('#feuille'); if (d.append)
 /* ---------- navigation ---------- */
 const VUES = {etagere: vEtagere, chercher: vChercher, orgue: vOrgue, nez: vNez, apprendre: vApprendre};
 /* les pages rangées sous un onglet : le geste retour y ramène */
-const RACINE = 'porter', PARENT = {nez: 'chercher', apprendre: 'orgue', melanger: 'porter', carnet: 'porter'};
+const RACINE = 'porter', PARENT = {nez: 'chercher', apprendre: 'orgue', melanger: 'porter', carnet: 'orgue'};
 const remonter = (v, t) => `<button class="retour" data-a="remonter" data-k="${v}"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>${t}</button>`;
 /* points d'accroche des modules porter.js, achat.js et apprendre.js.
    BLOCS : fonctions qui rendent du HTML. APRES : fonctions appelées une fois la vue affichée. FORMS, CHAMPS : envois et changements. */
@@ -122,8 +122,46 @@ function rendre() {
 }
 
 /* ---------- étagère ---------- */
-const FILTRES = {tous: 'Tous', original: 'Originaux', dupe: 'Dupes', winter: 'Hiver', autumn: 'Automne', spring: 'Printemps', summer: 'Été'};
-const TRIS = {ajout: 'Ajout récent', nom: 'Nom', note: 'Mes préférés', porte: 'Moins portés', famille: 'Famille'};
+const TRIS = {ajout: 'Ajout récent', nom: 'Nom', note: 'Mes préférés', famille: 'Ambiance'};
+/* filtres qui se combinent : une saison, une ambiance, une note, original ou dupe */
+const VIDE = {saison: '', fam: '', note: '', kind: ''};
+const filtre = () => ui.f || (ui.f = {...VIDE});
+/* un parfum compte dans une ambiance dès qu'elle fait un cinquième de ses notes, pas seulement dans sa dominante */
+const ambiances = p => { const F = familles(p), l = Object.keys(F).filter(f => F[f] >= .2); return l.length ? l : Object.keys(F).slice(0, 1); };
+/* « musc » et « musc blanc », « rose » et « rose de Damas » : pour un débutant c'est la même odeur */
+const GROUPES = {'white musk': 'musk', 'damask rose': 'rose', 'turkish rose': 'rose', 'bulgarian rose': 'rose', 'may rose': 'rose', 'jasmine sambac': 'jasmine', 'cedar': 'cedarwood', 'pink pepper': 'pepper', 'black pepper': 'pepper', 'peru balsam': 'balsam of peru'};
+const groupe = n => { const k = canon(n); return NOTES[GROUPES[k]] ? GROUPES[k] : k; };
+const passe = (p, f = filtre()) => (!f.kind || p.kind === f.kind) && (!f.saison || saisonsDe(p).includes(f.saison)) && (!f.fam || ambiances(p).includes(f.fam)) && (!f.note || toutes(p).some(n => groupe(n) === f.note));
+function filtresHTML(l) {
+  const f = filtre(), actif = Object.values(f).some(Boolean);
+  /* le nombre tient compte des autres filtres déjà choisis */
+  const puce = (k, v, t, c) => { const n = l.filter(p => passe(p, {...f, [k]: v})).length; return n || f[k] === v ? `<button data-a="filtre" data-k="${k}" data-v="${v}" aria-pressed="${f[k] === v}">${c ? `<s style="background:${c}"></s>` : ''}${esc(t)} <b>${n}</b></button>` : ''; };
+  const fams = Object.keys(FAMILLES).map(k => [k, l.filter(p => ambiances(p).includes(k)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  return `<div class="filtres"><div class="puces" role="group" aria-label="Saison">${['summer', 'winter', 'spring', 'autumn'].map(k => puce('saison', k, SAISONS[k])).join('')}</div>
+    <div class="puces" role="group" aria-label="Ambiance">${fams.map(([k]) => puce('fam', k, FAMILLES[k].n, FAMILLES[k].c)).join('')}</div>
+    <div class="filtres-bas"><div class="puces" role="group" aria-label="Type">${puce('kind', 'original', 'Originaux')}${puce('kind', 'dupe', 'Dupes')}${f.note ? `<button data-a="filtre" data-k="note" data-v="${esc(f.note)}" aria-pressed="true">${esc(nomNote(f.note))}</button>` : ''}${actif ? '<button class="raz" data-a="filtre-raz">Tout voir</button>' : ''}</div>
+    <label class="tri">Trier <select data-c="tri">${Object.entries(TRIS).map(([k, t]) => `<option value="${k}"${ui.tri === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div></div>`;
+}
+/* ---------- bilan : ce qui revient dans la collection ---------- */
+function bilan(l = collection()) {
+  const par = {}, moy = x => { const n = x.filter(p => p.rating); return n.length ? n.reduce((s, p) => s + p.rating, 0) / n.length : null; };
+  for (const p of l) for (const k of new Set(toutes(p).map(groupe))) if (NOTES[k]) (par[k] = par[k] || []).push(p);
+  const notes = Object.entries(par).filter(([k, x]) => x.length >= 2 && !PO_TECHNIQUES.has(k)).map(([k, x]) => ({k, l: x, n: x.length, m: moy(x)})).sort((a, b) => b.n - a.n || (b.m || 0) - (a.m || 0));
+  return {n: l.length, notes, dupes: l.filter(p => p.kind === 'dupe').length, moy: moy(l), saisons: Object.keys(SAISONS).map(s => [s, l.filter(p => saisonsDe(p).includes(s)).length]), fams: Object.keys(FAMILLES).map(k => { const x = l.filter(p => ambiances(p).includes(k)); return {k, n: x.length, m: moy(x)}; }).filter(x => x.n).sort((a, b) => b.n - a.n)};
+}
+const virgule = x => x.toLocaleString('fr-FR', {maximumFractionDigits: 1});
+function bilanHTML() {
+  const b = bilan(); if (b.n < 3 || !b.notes.length) return '';
+  const max = b.notes[0].n, haut = b.notes.filter(x => x.m != null && b.moy != null && x.m >= b.moy + .4 && x.l.filter(p => p.rating).length >= 2).sort((x, y) => y.m - x.m)[0], bas_ = b.notes.filter(x => x.m != null && b.moy != null && x.m <= b.moy - .4 && x.l.filter(p => p.rating).length >= 2).sort((x, y) => x.m - y.m || y.n - x.n)[0];
+  const sais = Object.fromEntries(b.saisons), un = b.notes[0];
+  return `<section class="bilan"><h2>Ton bilan</h2><p>Tu as ${un.n} parfums avec ${avecArticle(un.k)}${b.notes[1] ? ` et ${b.notes[1].n} avec ${avecArticle(b.notes[1].k)}` : ''} : c’est ce qui revient le plus chez toi.${haut ? ` Ceux que tu notes le mieux contiennent souvent ${avecArticle(haut.k)} (${virgule(haut.m)} sur 5).` : ''}${bas_ ? ` Ceux avec ${avecArticle(bas_.k)} te plaisent moins (${virgule(bas_.m)} sur 5).` : ''}</p>
+    <ul class="bilan-l">${b.notes.slice(0, ui.bilan ? 20 : 6).map(x => `<li><button data-a="bilan-note" data-v="${esc(x.k)}"><span>${esc(nomNote(x.k))}</span><i style="--l:${x.n / max};background:${FAMILLES[NOTES[x.k].f]?.c || '#9AA8A1'}"></i><b>${x.n}</b><small>${x.m != null ? `${virgule(x.m)} / 5` : ''}</small></button></li>`).join('')}</ul>
+    ${b.notes.length > 6 ? `<button class="lien" data-a="bilan-plus">${ui.bilan ? 'Voir moins' : `Voir les ${Math.min(20, b.notes.length)} notes`}</button>` : ''}
+    <p>Pour l’hiver, tu as ${sais.winter} parfum${sais.winter > 1 ? 's' : ''} ; pour l’été, ${sais.summer ? 'tu en as ' + sais.summer : 'aucun'}. ${b.dupes ? `Côté flacons : ${b.dupes} dupe${b.dupes > 1 ? 's' : ''} et ${b.n - b.dupes} ${b.n - b.dupes > 1 ? 'originaux' : 'original'}.` : ''}</p>
+    <p class="prov">Touche une note pour voir les parfums qui la contiennent. Les notes sur 5 sont la moyenne de tes avis.</p></section>`;
+}
+const FEMININ = /^(vanille|rose|fève|cannelle|bergamote|framboise|cerise|pêche|poire|pomme|mangue|fraise|prune|figue|noix|lavande|violette|menthe|sauge|mousse|myrrhe|cardamome|tubéreuse|praline|baie|fleur|feuille|datte|noisette|pistache|mandarine|pivoine|fumée|mûre)/i;
+const avecArticle = k => { const n = bas(nomNote(k)); return /^(notes?|fruits|fleurs|épices|résines|dattes|muscs|bois |herbes|agrumes)/.test(n) ? (/^bois /.test(n) ? 'du ' : 'des ') + n : /^[aeiouhàâéèêîôû]/i.test(n) ? 'de l’' + n : (FEMININ.test(n) ? 'de la ' : 'du ') + n; };
 function vEtagere() {
   const col = collection(), env = envies(), ess = essais(), src = {col, env, ess}[ui.liste];
   if (!etat.items.length) return `<section class="vide"><div class="vide-fl">${['apothicaire', 'cylindre', 'carre'].map((s, i) => flaconSVG({name: '', house: 'x' + i, level: 0, look: {s, sansEtiquette: true}})).join('')}</div>
@@ -132,18 +170,17 @@ function vEtagere() {
   return `<section class="tete"><h1>${{col: 'Ma collection', env: 'Mes envies', ess: 'Mes essais'}[ui.liste]}</h1>
       <div class="onglets" role="group" aria-label="Liste affichée">${[['col', 'Mes parfums', col.length], ['env', 'Envies', env.length], ['ess', 'Essais', ess.length]].filter(([k, , n]) => k !== 'ess' || n || ui.liste === 'ess').map(([k, l, n]) => `<button data-a="liste" data-k="${k}" aria-pressed="${ui.liste === k}">${l} <b>${n}</b></button>`).join('')}</div></section>
     ${ui.liste === 'col' ? '' : blocs({env: 'envies', ess: 'essais'}[ui.liste])}
-    ${src.length ? `<button class="lien ranger" data-a="outils" aria-expanded="${ui.outils || ui.filtre !== 'tous'}">${ui.filtre !== 'tous' ? 'Filtre : ' + FILTRES[ui.filtre] : 'Trier ou filtrer'}</button>${ui.outils || ui.filtre !== 'tous' ? `<div class="outils"><div class="puces" role="group" aria-label="Filtrer">${Object.entries(FILTRES).map(([k, l]) => `<button data-a="filtre" data-k="${k}" aria-pressed="${ui.filtre === k}">${l}</button>`).join('')}</div>
-      <label class="tri">Trier <select data-c="tri">${Object.entries(TRIS).map(([k, l]) => `<option value="${k}"${ui.tri === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>` : ''}
-      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Mettre à l'essai »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les idées de l’onglet Découvrir."}</p>`}`;
+    ${src.length ? `${src.length >= 4 ? filtresHTML(src) : ''}
+      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Mettre à l'essai »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les idées de l’onglet Découvrir."}</p>`}${ui.liste === 'col' ? bilanHTML() : ''}`;
 }
 function trier(l) {
   const f = {ajout: (a, b) => b.addedAt - a.addedAt, nom: (a, b) => a.name.localeCompare(b.name, 'fr'), note: (a, b) => (b.rating || 0) - (a.rating || 0),
-    porte: (a, b) => (a.worn || []).length - (b.worn || []).length, famille: (a, b) => famille(a).localeCompare(famille(b))}[ui.tri];
+    famille: (a, b) => famille(a).localeCompare(famille(b))}[ui.tri];
   return [...l].sort(f);
 }
 function etageres(l) {
-  const v = trier(l.filter(p => ui.filtre === 'tous' || p.kind === ui.filtre || (p.seasons || []).includes(ui.filtre)));
-  if (!v.length) return `<p class="note-vide">Aucun parfum pour ce filtre.</p>`;
+  const v = trier(l.length >= 4 ? l.filter(p => passe(p)) : l);
+  if (!v.length) return `<p class="note-vide">Aucun parfum avec tous ces choix à la fois.</p>`;
   return `<ul class="etageres">${v.map(p => `<li><button class="case" data-a="fiche" data-id="${esc(p.id)}"><span class="fl">${visuel(p)}</span>
     <span class="carton"><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${p.kind === 'dupe' ? '<em>Dupe</em>' : ''}${p.rating ? `<i aria-label="${p.rating} sur 5">${'●'.repeat(p.rating)}</i>` : ''}${p.list === 'col' && p.level != null ? `<u class="jauge${p.level <= 20 ? ' bas' : ''}" title="${p.level > 0 ? `Il reste environ ${Math.round(p.level)} %` : 'Flacon fini'}"><b style="width:${Math.round(p.level)}%"></b></u>` : ''}</span></button></li>`).join('')}</ul>`;
 }
@@ -159,12 +196,19 @@ async function meteo() {
   if (now() - d.t > 3 * 36e5) throw new Error('météo trop ancienne');
   return ui.meteo = {t: d.t, temp: Math.round(d.current.temperature_2m), pluie: d.current.precipitation > 0, heures: d.hourly || {time: []}};
 }
-/* quand : 'maintenant', 'soir' (20 h), 'demain' (13 h), 'demainsoir' (20 h) */
+/* le temps qu'il fera tant que le parfum est sur la peau, pas à l'instant où on ouvre l'appli : à 8 h, on regarde jusqu'à 20 h.
+   temp : la moyenne de ces heures ; min et max : ce qu'on affiche */
 function meteoA(m, quand = 'maintenant') {
-  if (!m || quand === 'maintenant') return m && {temp: m.temp, pluie: m.pluie};
-  const d = jourISO(new Date(now() + (quand.startsWith('demain') ? JOUR : 0))), k = m.heures.time.indexOf(`${d}T${quand === 'demain' ? 13 : 20}:00`);
-  return k < 0 ? {temp: m.temp, pluie: m.pluie} : {temp: Math.round(m.heures.temperature_2m[k]), pluie: (m.heures.precipitation_probability?.[k] || 0) >= 50};
+  if (!m) return m;
+  const d = new Date(now()), h = d.getHours(), demain = quand.startsWith('demain'), j = jourISO(new Date(now() + (demain ? JOUR : 0))), soir = quand === 'soir' || quand === 'demainsoir' || (quand === 'maintenant' && (h >= 17 || h < 5));
+  const [de, a] = soir ? [demain || (h >= 5 && h < 19) ? 19 : h, demain || h >= 5 ? 23 : Math.max(h, 4)] : [demain ? 8 : h, 20], T = m.heures.temperature_2m || [], l = [];
+  let pluie = false;
+  (m.heures.time || []).forEach((t, k) => { const x = +t.slice(11, 13); if (t.slice(0, 10) === j && x >= de && x <= a && Number.isFinite(T[k])) { l.push(T[k]); pluie = pluie || (m.heures.precipitation_probability?.[k] || 0) >= 50; } });
+  if (!l.length) return {temp: m.temp, min: m.temp, max: m.temp, pluie: m.pluie};
+  if (!demain && de === h) l[0] = m.temp;
+  return {temp: Math.round(l.reduce((x, y) => x + y, 0) / l.length), min: Math.round(Math.min(...l)), max: Math.round(Math.max(...l)), pluie: pluie || (quand === 'maintenant' && m.pluie)};
 }
+const meteoTexte = t => t.max - t.min >= 2 ? `${t.min} à ${t.max} °C` : `${t.temp} °C`;
 const saisonDe = m => {
   const mois = new Date().getMonth();
   return m ? (m.temp >= 23 ? 'summer' : m.temp >= 14 ? (mois < 6 ? 'spring' : 'autumn') : m.temp >= 9 ? 'autumn' : 'winter') : ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][mois];
@@ -179,9 +223,10 @@ function vChercher() {
   if (ui.res) return `${tete}<div id="res" aria-live="polite">${resultats()}</div>`;
   const c = ui.conseils[ui.mode];
   return `${tete}<div class="duo"><label class="b"><input type="file" accept="image/*" data-c="photo" class="cache">Avec une photo</label><button class="b" data-vue="nez">Demander au Nez</button></div>
+    ${bsBloc()}
     <section class="idees"><h2>Des idées pour toi</h2><div class="puces" role="group" aria-label="Type d’idée">${Object.entries(MODES).map(([k, [l]]) => `<button data-a="mode" data-k="${k}" aria-pressed="${ui.mode === k}">${l}</button>`).join('')}</div>
     <div id="cons" aria-live="polite">${!collection().length ? '<p class="note-vide">Ajoute quelques parfums à ta collection pour recevoir des idées.</p>' : c?.err ? `<p class="err">${esc(c.err)}</p><button class="b" data-a="relancer">Réessayer</button>` : c?.l ? cartes(c.l) : '<p class="charge">Je compare tes parfums à la base, quelques secondes…</p>'}</div></section>
-    <details class="plus" data-ap="ambiances"${apUi.ouverts.ambiances ? ' open' : ''}><summary>Chercher par ambiance ou par note</summary><div class="puces plie">${['sucré', 'frais', 'propre', 'boisé', 'fruité', 'épicé', 'poudré', 'marin'].map(m => `<button data-a="q" data-q="${m}"><s style="background:${FAMILLES[famCherchee(m)].c}"></s>${m.charAt(0).toUpperCase() + m.slice(1)}</button>`).join('')}${['vanilla', 'praline', 'caramel', 'cherry', 'coffee', 'coconut', 'honey', 'saffron'].filter(n => NOTES[n]).map(n => `<button data-a="q" data-q="${esc(NOTES[n].n)}"><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</button>`).join('')}</div></details>`;
+`;
 }
 /* « frais », « sucré », « boisé » : des mots de tous les jours vers une famille */
 const MOTS_FAMILLE = {gourmand: 'sucre gourmand sucree gourmande dessert', agrumes: 'frais fraiche fraicheur agrume agrumes citronne', musc: 'propre musc musque linge savon', bois: 'boise boisee bois', fruite: 'fruite fruitee fruit fruits', epice: 'epice epicee epices', poudre: 'poudre poudree talc', marin: 'marin marine mer iode', floral: 'floral florale fleuri fleurs', fleurblanche: 'solaire', cuirfume: 'cuir fume fumee', ambre: 'ambre ambree oriental orientale chaud resine', vert: 'vert verte aromatique herbe', oud: ''};
@@ -196,8 +241,8 @@ function resultats() {
   const vide = !r.miens.length && !r.dupes.length && !r.base.length && !r.note && !r.fam;
   return `<button class="retour" data-a="effacer"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Revenir aux idées</button>${r.err ? `<p class="err">${esc(r.err)}</p>` : ''}
     ${r.miens.length ? `<h2 class="petit">Chez toi</h2><ul class="lignes">${r.miens.map(p => ligneHTML(p)).join('')}</ul>` : ''}
-    ${r.fam ? `<h2 class="petit">${esc(FAMILLES[r.fam.k].n)}</h2><p class="def">${esc(FAMILLES[r.fam.k].d)}</p><ul class="lignes">${r.fam.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
-    ${r.note ? `<h2 class="petit">Avec la note ${esc(bas(NOTES[r.note.k].n))}</h2><p class="def">${esc(NOTES[r.note.k].d)}</p><ul class="lignes">${r.note.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
+    ${r.fam ? `<h2 class="petit">${esc(FAMILLES[r.fam.k].n)}</h2><p class="def">${esc(FAMILLES[r.fam.k].d)}</p><button class="b" data-a="bs-affiner" data-k="fam" data-v="${r.fam.k}">Affiner par saison ou par prix</button><ul class="lignes">${r.fam.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
+    ${r.note ? `<h2 class="petit">Avec la note ${esc(bas(NOTES[r.note.k].n))}</h2><p class="def">${esc(NOTES[r.note.k].d)}</p><button class="b" data-a="bs-affiner" data-k="note" data-v="${esc(r.note.k)}">Affiner par saison ou par prix</button><ul class="lignes">${r.note.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.base.length ? `<h2 class="petit">Parfums</h2><ul class="lignes">${r.base.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.dupes.length ? `<h2 class="petit">Dupes et originaux</h2><ul class="lignes">${r.dupes.map(p => ligneHTML(p, p.sous)).join('')}</ul>` : ''}
     <div class="secours"><p>${vide ? `Je n'ai pas trouvé « ${esc(ui.q)} » dans la base.` : 'Ce n’est pas celui que tu cherches ?'} Le Nez peut chercher sa composition sur le web.</p><button class="b" data-a="demander-fiche">Demander au Nez</button><button class="lien" data-a="manuel">Remplir à la main</button></div>`;
@@ -211,14 +256,15 @@ async function rechercher(q) {
   for (const d of DUPES) for (const [x, sous] of [[enPaire(d.d), 'Rappelle ' + d.o.join(', ')], [enPaire(d.o), 'Existe en version moins chère']])
     if (ok(x) && !vus.has(cleParfum(x)) && !possede(x)) { vus.add(cleParfum(x)); dupes.push({...x, sous: esc(sous)}); }
   const k = canon(q), res = {miens: etat.items.filter(ok), dupes: dupes.slice(0, 8), base: [], note: null, fam: null, err: ''}, fam = famCherchee(q);
-  const [b, nt, fa] = await Promise.allSettled([chercher(q), NOTES[k] ? parNotes([k]) : Promise.resolve(null), fam ? exemples(fam) : Promise.resolve(null)]);
+  const [b, nt, fa, lo] = await Promise.allSettled([chercher(q), NOTES[k] ? bsPar({note: k}).then(liste => ({liste})) : Promise.resolve(null), fam ? bsPar({fam}) : Promise.resolve(null), bsChercher(q)]);
   if (n !== nRech) return;
   if (b.status === 'fulfilled') {
     /* la base renvoie aussi des rapprochements lointains : on garde ce qui contient un mot cherché, les meilleurs d'abord */
     const pts = p => { const t = mots(p.name + ' ' + p.house); return m.filter(x => t.some(y => y.startsWith(x))).length; };
     res.base = b.value.filter(p => !possede(p) && pts(p) >= Math.ceil(m.length / 2)).sort((x, y) => pts(y) - pts(x));
     res.dupes = res.dupes.filter(d => !res.base.some(x => memeParfum(x, d)));
-  } else res.err = b.reason.message;
+  } else if (lo.status !== 'fulfilled') res.err = b.reason.message;
+  if (lo.status === 'fulfilled') { const l = lo.value.filter(p => !possede(p)), vusB = new Set(l.map(cleParfum)); res.base = [...l, ...res.base.filter(p => !vusB.has(cleParfum(p)))]; res.dupes = res.dupes.filter(d => !res.base.some(x => memeParfum(x, d))); }
   if (fa.status === 'fulfilled' && fa.value?.length) { res.fam = {k: fam, l: fa.value}; res.miens = etat.items.filter(p => ok(p) || famille(p) === fam); }
   if (nt.status === 'fulfilled' && nt.value?.liste.length) res.note = {k, l: nt.value.liste.filter(p => !res.base.some(x => memeParfum(x, p)))};
   if (res.note && !res.note.l.length) res.note = null;
@@ -241,7 +287,7 @@ function vOrgue() {
     <section class="tete orgue-t"><h2>Mon orgue à parfums</h2><p>Toutes les notes de ta collection. Plus une fiole est pleine, plus la note revient. Touche-la pour savoir ce qu'elle sent.</p></section>
     <div class="orgue">${rangs.map(([r, n, d]) => `<section class="gradin"><h2>${n} <span>${d}</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes de ${bas(n)}">${parRang[r].map(([k, x]) => fiole(k, x / max[r], x)).join('')}</div></section>`).join('')}
     ${libres.length ? `<section class="gradin"><h2>Hors pyramide <span>la marque ne dit pas à quel moment on les sent</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes hors pyramide">${libres.map(k => fiole(k, .5, 1)).join('')}</div></section>` : ''}</div>
-    <ul class="menus"><li><button data-vue="apprendre"><b>Apprendre les notes</b><span>Un quiz sur tes flacons, et les réponses à tes doutes</span></button></li></ul>`;
+    <ul class="menus"><li><button data-vue="apprendre"><b>Apprendre les notes</b><span>Un quiz sur tes flacons, et les réponses à tes doutes</span></button></li><li><button data-vue="carnet"><b>Mon carnet</b><span>Les jours où tu as touché « Je le porte »</span></button></li></ul>`;
 }
 function vApprendre() { return `<section class="tete">${remonter('orgue', 'Mes goûts')}<h1>Apprendre</h1></section>${blocs('orgue', 'apprendre')}`; }
 const fiole = (k, plein, n) => { const i = noteInfo(k), g = etat.gouts[k]; return `<button class="fio${g > 0 ? ' aime' : g < 0 ? ' fuit' : ''}" data-a="note" data-k="${esc(k)}" aria-label="${esc(i.n)}, dans ${n} parfum${n > 1 ? 's' : ''}">${fioleSVG(FAMILLES[i.f]?.c || '#9AA8A1', plein)}<span>${esc(i.n)}</span></button>`; };
@@ -301,7 +347,7 @@ function brief() {
   const g = Object.entries(etat.gouts), prof = monProfil(), d = new Date(), nom = id => parId(id)?.name;
   const ports = [...etat.journal].sort((x, y) => x.d < y.d ? 1 : -1).filter(j => nom(j.p)).slice(0, 12).map(j => `${j.d} ${j.h === 'soir' ? 'soir' : 'journée'} : ${nom(j.p)}${j.avec && nom(j.avec) ? ' + ' + nom(j.avec) : ''}${j.occ && OCCASIONS[j.occ] ? ` (${OCCASIONS[j.occ].nom})` : ''}${j.fort > 0 ? ', trop fort' : ''}${j.tenue === 1 ? ', a bien tenu' : j.tenue === -1 ? ', a peu tenu' : ''}${j.compl ? ', compliment reçu' : ''}`);
   const acc = etat.accords.filter(x => nom(x.a) && nom(x.b)).map(x => `${nom(x.a)} + ${nom(x.b)} : ${x.avis > 0 ? 'réussi' : 'raté'}`);
-  return `Nous sommes le ${d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'})}, il est ${d.getHours()} h.${ui.meteo ? ` À ${S.lieu} : ${ui.meteo.temp} °C, ce soir ${meteoA(ui.meteo, 'soir').temp} °C.` : ''}\nSa collection :\n${collection().map(l).join('\n') || 'vide'}\nSes envies : ${envies().map(p => `${p.name} (${p.house})`).join(', ') || 'aucune'}\nÀ l'essai : ${essais().map(p => `${p.name} (${p.house})`).join(', ') || 'rien'}\nPortés récemment : ${ports.join(' ; ') || 'rien de noté'}\nSuperpositions essayées : ${acc.join(' ; ') || 'aucune'}\nFamilles dominantes : ${prof.familles.slice(0, 5).map(([k, x]) => `${FAMILLES[k].n} ${Math.round(x * 100)} %`).join(', ')}\nNotes aimées : ${g.filter(x => x[1] > 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'} ; notes refusées : ${g.filter(x => x[1] < 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'}${typeof poPourNez === 'function' ? '\n' + poPourNez() : ''}\nDébute et connaît peu les notes${prof.familles.slice(0, 2).some(x => x[0] === 'gourmand') ? ', aime les parfums sucrés' : ''}. Pour chaque original cher conseillé, cite une alternative moins chère si elle existe vraiment.`;
+  return `Nous sommes le ${d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'})}, il est ${d.getHours()} h.${ui.meteo ? ` À ${S.lieu} : ${meteoTexte(meteoA(ui.meteo))} d'ici la fin de la journée, ${meteoTexte(meteoA(ui.meteo, 'soir'))} ce soir.` : ''}\nSa collection :\n${collection().map(l).join('\n') || 'vide'}\nSes envies : ${envies().map(p => `${p.name} (${p.house})`).join(', ') || 'aucune'}\nÀ l'essai : ${essais().map(p => `${p.name} (${p.house})`).join(', ') || 'rien'}\nPortés récemment : ${ports.join(' ; ') || 'rien de noté'}\nSuperpositions essayées : ${acc.join(' ; ') || 'aucune'}\nFamilles dominantes : ${prof.familles.slice(0, 5).map(([k, x]) => `${FAMILLES[k].n} ${Math.round(x * 100)} %`).join(', ')}\nNotes aimées : ${g.filter(x => x[1] > 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'} ; notes refusées : ${g.filter(x => x[1] < 0).map(x => nomNote(x[0])).join(', ') || 'non précisé'}${typeof poPourNez === 'function' ? '\n' + poPourNez() : ''}\nDébute et connaît peu les notes${prof.familles.slice(0, 2).some(x => x[0] === 'gourmand') ? ', aime les parfums sucrés' : ''}. Pour chaque original cher conseillé, cite une alternative moins chère si elle existe vraiment.`;
 }
 async function discuter(t) {
   t = t.trim(); if (!t || ui.occupe) return false;
@@ -336,7 +382,7 @@ async function ouvrir(name, house, id) {
   feuille(`<p class="charge">J'ouvre la fiche de ${esc(name)}…</p>`);
   const jeton = courant = {};
   try {
-    const p = await portrait(name, house);
+    const p = await bsPortrait(name, house);
     if (courant !== jeton || !$('#feuille').open) return;
     if (p) return fiche(completer(p));
     inconnu(name, house);
@@ -361,22 +407,22 @@ async function ficheParIA(name, house) {
     if (p) fiche(completer(p)); else feuille(`<h2>${esc(name)}</h2><p>Le Nez ne connaît pas ce parfum. Vérifie l'orthographe, ou recopie les notes depuis la boîte.</p><button class="b" data-a="manuel" data-n="${esc(name)}" data-h="${esc(house || '')}">Remplir à la main</button>`);
   } catch (e) { if (courant === jeton) feuille(`<h2>${esc(name)}</h2><p class="err">${esc(e.message)}</p><div class="rang"><button class="b" data-a="fiche-ia" data-n="${esc(name)}" data-h="${esc(house || '')}">Réessayer</button><button class="b" data-a="reglages">Réglages</button></div>`); }
 }
-const PROV = {base: 'Notes publiées par la marque ou un revendeur agréé', boutique: 'Notes relevées chez la marque ou en boutique', 'ia-web': "Notes trouvées sur le web par l'IA, à vérifier", ia: "Notes proposées par l'IA de mémoire, à vérifier", manuel: 'Notes saisies par toi'};
+const PROV = {base: 'Notes publiées par la marque ou un revendeur agréé', boutique: 'Notes relevées chez la marque ou en boutique', 'ia-web': "Notes trouvées sur le web par l'IA, à vérifier", ia: "Notes proposées par l'IA de mémoire, à vérifier", manuel: 'Notes saisies par toi', catalogue: 'Notes relevées dans des parfumeries en ligne'};
 const blocDupes = (t, l) => `<h3>${t}</h3><ul class="lignes">${l.slice(0, 5).map(x => ligneHTML({name: x.name, house: x.house}, `${PROXIMITE[x.p] ? PROXIMITE[x.p] + '. ' : ''}${esc(x.t || '')}`)).join('')}</ul>`;
 const etage = (n, t, l) => l?.length ? `<div class="et"><dt>${n}<span>${t}</span></dt><dd>${l.map(x => { const i = noteInfo(x); return `<button class="nt" data-a="note" data-k="${esc(i.k)}"><s style="background:${FAMILLES[i.f]?.c || '#9AA8A1'}"></s>${esc(i.n)}</button>`; }).join('')}</dd></div>` : '';
 let ouverte = null;
 function fiche(p) {
-  if (ouverte !== p) for (const k of ['reste', 'fnotes', 'favec', 'fachat']) delete apUi.ouverts[k];
+  if (ouverte !== p) for (const k of ['reste', 'fnotes', 'favis', 'favec', 'fachat']) delete apUi.ouverts[k];
   ouverte = p; courant = p;
   const mien = !!p.id, col = p.list === 'col', prof = monProfil(), aff = !col && toutes(p).length && collection().length ? affinite(p, prof) : null;
   const pr = collection().filter(x => x !== p).map(x => [x, ressemblance(p, x)]).filter(x => x[1] >= 30).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const vraie = p.kind === 'dupe' && p.ref?.name ? p.ref : null;
   const orig = originauxDe(p).filter(o => !vraie || !memeParfum(o, vraie)), alts = [...dupesDe(p), ...(vraie && !memeParfum(vraie, p) ? dupesDe(vraie).filter(d => !memeParfum(d, p)) : [])];
-  const plie = k => apUi.ouverts[k] ? ' open' : '', bas2 = blocs('ficheBas', p), quand = (p.seasons || []).length ? `<p class="quand"><b>Quand le porter</b> ${[...p.seasons.map(s => SAISONS[s]), ...(p.hours || []).map(h => MOMENTS[h])].filter(Boolean).map((x, i) => i ? bas(x) : x).join(', ')}</p>` : '';
+  const plie = k => apUi.ouverts[k] ? ' open' : '', bas2 = blocs('ficheBas', p), quand = saisonsDe(p).length ? `<p class="quand"><b>Quand le porter</b> ${[...saisonsDe(p).map(s => SAISONS[s]), ...(p.hours || []).map(h => MOMENTS[h])].filter(Boolean).map((x, i) => i ? bas(x) : x).join(', ')}${p.seasons?.length ? '' : ' (estimé d’après ses notes)'}</p>` : '';
   feuille(`<div class="f-haut"><div class="f-img"><div class="f-fl" id="ffl">${flaconSVG(p)}</div><div id="fvues"></div></div><div><h2>${esc(p.name)}</h2><p class="mais">${esc(p.house)}</p>
       <p class="faits">${[p.conc, p.size && p.size + ' ml', p.year, p.perfumer && 'par ' + p.perfumer].filter(Boolean).map(esc).join(' · ')}</p>
       ${p.kind === 'dupe' ? `<p class="tampon">Dupe${vraie ? ` ${esc(de(vraie.name))}${memeParfum(vraie, p) ? '' : ', ' + esc(vraie.house)}` : ''}</p>` : ''}
-      <p class="repere" id="frepere"></p>${aff != null ? `<p class="aff">Dans tes goûts à <b>${aff} %</b>, d'après ses notes</p>` : ''}</div></div>
+      <p class="cote" id="fcote"></p><p class="repere" id="frepere"></p>${aff != null ? `<p class="aff">Dans tes goûts à <b>${aff} %</b>, d'après ses notes</p>` : ''}</div></div>
     ${mien ? '' : `<div class="trio"><button class="b plein" data-a="ajouter" data-l="col">Je l’ai</button><button class="b" data-a="ajouter" data-l="env">J’en ai envie</button><button class="b" data-a="ajouter" data-l="ess">Je l’essaie</button></div>`}
     ${p.list === 'env' || p.list === 'ess' ? `<div class="rang"><button class="b plein" data-a="acquis">Je l'ai acheté</button>${p.list === 'env' ? '<button class="b" data-a="ranger" data-l="ess">Mettre à l\'essai</button>' : '<button class="b" data-a="ranger" data-l="env">Garder en envie</button>'}</div>` : ''}
     ${col ? suivi(p) : ''}
@@ -384,10 +430,12 @@ function fiche(p) {
     ${blocs('fiche', p)}
     ${toutes(p).length ? `<p class="recit">${esc(raconte(p))}</p>
       ${barre(Object.entries(familles(p)).slice(0, 6))}
-      <details class="plus" data-ap="fnotes"${plie('fnotes')}><summary>Toutes ses notes, et quand le porter</summary><dl class="pyr">${etage('Tête', 'premières minutes', p.top)}${etage('Cœur', 'quelques heures', p.heart)}${etage('Fond', 'ce qui reste', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'ordre non publié', p.notes)}</dl>
-      ${quand}<p class="prov">${PROV[p.src] || ''}${(p.sources || []).length ? ' : ' + p.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}.</p></details>` : `<p>Notes inconnues pour l'instant.</p><div class="rang">${mien ? '<button class="b plein" data-a="completer">Chercher dans la base</button>' : ''}<button class="b" data-a="fiche-ia" data-n="${esc(p.name)}" data-h="${esc(p.house)}">Demander au Nez</button></div>`}
+      ${quand}
+      <details class="plus" data-ap="fnotes"${plie('fnotes')}><summary>Toutes ses notes</summary><dl class="pyr">${etage('Tête', 'premières minutes', p.top)}${etage('Cœur', 'quelques heures', p.heart)}${etage('Fond', 'ce qui reste', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'ordre non publié', p.notes)}</dl>
+      <p class="prov">${PROV[p.src] || ''}${(p.sources || []).length ? ' : ' + p.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}.</p></details>` : `<p>Notes inconnues pour l'instant.</p><div class="rang">${mien ? '<button class="b plein" data-a="completer">Chercher dans la base</button>' : ''}<button class="b" data-a="fiche-ia" data-n="${esc(p.name)}" data-h="${esc(p.house)}">Demander au Nez</button></div>`}
     ${vraie && !memeParfum(vraie, p) ? blocDupes("L'original", [{...vraie, ...(originauxDe(p).find(o => memeParfum(o, vraie)) || {})}]) : ''}${orig.length ? blocDupes('Il rappelle aussi', orig) : ''}
     ${alts.length ? blocDupes(vraie ? 'Autres versions' : 'Versions moins chères', alts) : ''}
+    <details class="plus" data-ap="favis"${plie('favis')}><summary>Ce que les gens en disent</summary><div id="favis">${bsAvisHTML(p)}</div></details>
     <div id="fproches"></div>
     ${col ? reste(p) : ''}
     ${bas2 || pr.length ? `<details class="plus" data-ap="favec"${plie('favec')}><summary>${col ? 'Le mélanger ou le comparer' : 'Le comparer aux miens'}</summary>${pr.length ? `<h3>Ce qui s'en rapproche chez toi</h3><ul class="lignes">${pr.map(([x, r]) => ligneHTML(x, `${r} % de ressemblance sur le papier${enCommun(p, x).length ? ' : ' + esc(liste(enCommun(p, x).slice(0, 4).map(n => bas(nomNote(n))))) : ''}`)).join('')}</ul>` : ''}${bas2}</details>` : ''}
@@ -418,7 +466,7 @@ function usure(p) {
 function suivi(p) {
   const auj = portsDuJour().some(j => j.p === p.id), n = (p.worn || []).length;
   return `<section class="suivi"><fieldset class="avis"><legend>Mon avis</legend>${[1, 2, 3, 4, 5].map(i => `<button data-a="noter" data-v="${i}" aria-pressed="${p.rating === i}" class="${i <= p.rating ? 'on' : ''}" aria-label="${i} sur 5">${i}</button>`).join('')}<span>${['Pas encore noté', 'Je n’aime pas', 'Bof', 'Bien', 'J’adore', 'Ma signature'][p.rating || 0]}</span></fieldset>
-    <div class="porte"><button class="b${auj ? '' : ' plein'}" data-a="porter" data-id="${esc(p.id)}">${auj ? 'Porté aujourd’hui (annuler)' : 'Je le porte aujourd’hui'}</button><span>${n ? `Porté ${n} jour${n > 1 ? 's' : ''}, le dernier le ${dateFR(p.worn[n - 1] + 'T12:00')}` : 'Pas encore dans ton carnet'}</span></div></section>`;
+    <div class="porte"><button class="b${auj ? '' : ' plein'}" data-a="porter" data-id="${esc(p.id)}">${auj ? 'Porté aujourd’hui (annuler)' : 'Je le porte aujourd’hui'}</button><span>${n ? `Porté ${n} jour${n > 1 ? 's' : ''}, le dernier le ${dateFR(p.worn[n - 1] + 'T12:00')}` : ''}</span></div></section>`;
 }
 function reste(p) {
   const u = usure(p), ouvert = apUi.ouverts.reste ?? (p.level != null && p.level <= 20);
@@ -641,7 +689,9 @@ async function garderForm(f) {
 /* ---------- actions ---------- */
 const A = {
   fermer, reglages, remonter: b => history.state?.sous ? history.back() : aller(b.dataset.k), 'tout-voir': () => { ui.toutVoir = true; rendre(); }, effacer: () => { ui.res = null; ui.q = ''; nRech++; const c = $('.cherche [name="q"]'); if (c) c.value = ''; rendre(); }, synchro: () => synchro(true), fiche: b => fiche(parId(b.dataset.id)), ouvrir: b => ouvrir(b.dataset.n, b.dataset.h, b.dataset.id), note: b => ouvrirNote(b.dataset.k),
-  liste: b => { ui.liste = b.dataset.k; ui.filtre = 'tous'; rendre(); }, filtre: b => { ui.filtre = b.dataset.k; rendre(); }, outils: () => { ui.outils = !(ui.outils || ui.filtre !== 'tous'); if (!ui.outils) ui.filtre = 'tous'; rendre(); },
+  liste: b => { ui.liste = b.dataset.k; ui.f = null; rendre(); }, 'filtre-raz': () => { ui.f = null; rendre(); },
+  filtre: b => { const {k, v} = b.dataset, f = filtre(), x = $$('.filtres .puces').map(z => z.scrollLeft); f[k] = f[k] === v ? '' : v; rendre(); $$('.filtres .puces').forEach((z, i) => { z.scrollLeft = x[i] || 0; }); $(`[data-a="filtre"][data-k="${k}"][data-v="${v}"]`)?.focus({preventScroll: true}); },
+  'bilan-note': b => { ui.f = {...VIDE, note: b.dataset.v}; rendre(); scrollTo({top: 0, behavior: 'smooth'}); }, 'bilan-plus': () => { ui.bilan = !ui.bilan; rendre(); },
   q: b => { fermer(); rechercher(b.dataset.q); const i = $('.cherche input'); if (i) i.value = b.dataset.q; },
   manuel: b => formulaire({name: b.dataset.n || '', house: b.dataset.h || '', list: 'col'}), modifier: () => formulaire(ouverte),
   'demander-fiche': () => ficheParIA(ui.q, ''), 'fiche-ia': async b => {
@@ -654,10 +704,10 @@ const A = {
   ajouter: b => { const l = b.dataset.l, p = ajouter(ouverte, l); rendre(); fiche(p); dire1(p.list !== l ? 'Il est déjà sur ton étagère' : RANGE[l]); },
   ranger: b => { const p = ouverte; changer(p, {list: b.dataset.l}); garder(); rendre(); fiche(p); dire1(RANGE[b.dataset.l]); },
   'retour-fiche': () => ouverte && fiche(ouverte),
-  original: async b => { const d = ouverte; b.disabled = true; try { const p = await portrait(d.name, d.house); if (ouverte !== d) return; if (p) fiche({...completer(p), kind: 'original'}); else throw new Error("Le vrai n'est pas dans la base"); } catch (e) { b.disabled = false; dire1(e.message); } },
+  original: async b => { const d = ouverte; b.disabled = true; try { const p = await bsPortrait(d.name, d.house); if (ouverte !== d) return; if (p) fiche({...completer(p), kind: 'original'}); else throw new Error("Le vrai n'est pas dans la base"); } catch (e) { b.disabled = false; dire1(e.message); } },
   completer: async b => {
     const p = ouverte; b.disabled = true; b.textContent = 'Je cherche…';
-    try { const n = await portrait(p.name, p.house) || (p.ref?.name && await portrait(p.ref.name, p.ref.house)); if (!n) throw new Error('Pas dans la base. Demande au Nez.'); for (const k of ['family', 'top', 'heart', 'base', 'notes', 'words', 'seasons', 'hours', 'src', 'sources']) p[k] = n[k]; if (!p.conc && !jumeau(p)) p.conc = n.conc; p.updatedAt = now(); ui.conseils = {}; garder(); if (ouverte === p) fiche(p); }
+    try { const n = await bsPortrait(p.name, p.house) || (p.ref?.name && await bsPortrait(p.ref.name, p.ref.house)); if (!n) throw new Error('Pas dans la base. Demande au Nez.'); for (const k of ['family', 'top', 'heart', 'base', 'notes', 'words', 'seasons', 'hours', 'src', 'sources']) p[k] = n[k]; if (!p.conc && !jumeau(p)) p.conc = n.conc; p.updatedAt = now(); ui.conseils = {}; garder(); if (ouverte === p) fiche(p); }
     catch (e) { dire1(e.message); b.disabled = false; b.textContent = 'Chercher dans la base'; }
   },
   reproposer: () => { etat.exclus = []; etat.exAt = now(); ui.conseils = {}; garder(); reglages(); dire1('Ils reviendront dans les conseils'); },
@@ -669,7 +719,7 @@ const A = {
   porter: b => { const p = parId(b.dataset.id), j = portsDuJour().filter(x => x.p === p.id).pop(); if (j) oterPort(j); else porter(p); if ($('#feuille').open) majSuivi(p); rendre(); dire1(j ? 'Annulé' : `${new Date().getHours() >= 17 || new Date().getHours() < 5 ? 'Bonne soirée' : 'Bonne journée'} avec ${p.name}`); },
   gout: b => { const k = b.dataset.k, v = +b.dataset.v; if (etat.gouts[k] === v) delete etat.gouts[k]; else etat.gouts[k] = v; etat.gAt = now(); ui.conseils = {}; garder(); ouvrirNote(k); rendre(); },
   mode: b => { ui.mode = b.dataset.k; rendre(); }, relancer: () => { delete ui.conseils[ui.mode]; rendre(); },
-  envie: async b => { b.disabled = true; const {n, h} = b.dataset, p = await portrait(n, h).catch(() => null); const x = ajouterSansRelancer(p || {name: n, house: h, src: ''}); b.textContent = x.list === 'col' ? 'Déjà sur ton étagère' : 'Dans tes envies'; },
+  envie: async b => { b.disabled = true; const {n, h} = b.dataset, p = await bsPortrait(n, h).catch(() => null); const x = ajouterSansRelancer(p || {name: n, house: h, src: ''}); b.textContent = x.list === 'col' ? 'Déjà sur ton étagère' : 'Dans tes envies'; },
   exclure: b => { const c = {name: b.dataset.n, house: b.dataset.h}; etat.exclus = [...new Set([...(etat.exclus || []), cleParfum(c)])]; for (const x of Object.values(ui.conseils)) if (x?.l) x.l = x.l.filter(y => !memeParfum(y, c)); garder(); rendre(); dire1("Je ne te le proposerai plus"); },
   idee: b => discuter(b.dataset.t), vider: () => { ui.chat = []; localStorage.removeItem('sg_chat'); rendre(); },
   prix: () => lancerPrix(false), 'prix-ia': () => lancerPrix(true),

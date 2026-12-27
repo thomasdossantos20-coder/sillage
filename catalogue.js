@@ -51,19 +51,9 @@ async function ctPrix(p) {
 const ctTexte = r => r?.ml ? `${r.haut - r.bas <= Math.max(2, r.bas * .04) ? `Environ ${Math.round((r.bas + r.haut) / 2)} €` : `De ${r.bas} à ${r.haut} €`} les ${r.ml} ml` : r ? 'Prix non trouvé' : '';
 /* une ligne de prix se remplit quand elle arrive à l'écran */
 const ctLigne = p => `<small class="px" data-n="${esc(p.name)}" data-h="${esc(p.house)}"${p.conc ? ` data-c="${esc(p.conc)}"` : ''}></small>`;
-const ctRemplir = z => ctPrix({name: z.dataset.n, house: z.dataset.h, conc: z.dataset.c}).then(r => { z.textContent = ctTexte(r); z.classList.toggle('sans', !r?.ml); });
+const ctRemplir = z => ctPrix({name: z.dataset.n, house: z.dataset.h, conc: z.dataset.c}).then(async r => { z.textContent = ctTexte(r); z.classList.toggle('sans', !r?.ml); const o = await bsTrouver({name: z.dataset.n, house: z.dataset.h}).catch(() => null); if (o?.av && o.av.n >= 3) z.insertAdjacentHTML('beforeend', ` ${bsEtoiles(o.av)} <span class="nb">(${o.av.n})</span>`); });
 
-/* ---------- fiche : ce qui s'en rapproche, avec les prix ---------- */
-async function ctProches(p) {
-  const z = $('#fproches'), cible = p.kind === 'dupe' && p.ref?.name ? p.ref : p; if (!z) return;
-  try {
-    const cites = new Set([cleParfum(p), cleParfum(cible), ...dupesDe(p).map(cleParfum), ...dupesDe(cible).map(cleParfum), ...originauxDe(p).map(cleParfum)]);
-    const l = (await voisins(cible.name, cible.house)).filter(x => !cites.has(cleParfum(x))).slice(0, 5);
-    if (ouverte !== p || !z.isConnected || !l.length) return;
-    z.innerHTML = `<h3>Dans le même esprit</h3><ul class="lignes">${l.map(x => { const n = [...new Set(x.partage.map(canon))].filter(k => NOTES[k]).slice(0, 3).map(k => bas(nomNote(k))); return ligneHTML(x, n.length ? 'En commun : ' + esc(liste(n)) : ''); }).join('')}</ul>`; guetter(z);
-  } catch {}
-}
+/* ---------- fiche ---------- */
 const ctApresFiche = p => {
   ctPrix(p).then(r => { const z = $('#frepere'); if (z && ouverte === p && r?.ml) z.innerHTML = `<b>${esc(ctTexte(r))}</b> <span>en ligne, relevé le ${CT_DATE}</span>`; });
-  ctProches(p);
 };
