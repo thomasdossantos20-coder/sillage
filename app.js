@@ -21,7 +21,7 @@ const garderReglages = () => { try { localStorage.setItem('sg_reglages', JSON.st
 /* journal : un port par entrée {id, p: parfum, avec: second parfum, d: jour, h: 'jour'|'soir', occ, sprays, tenue, fort, compl, at}
    accords : superpositions essayées {id: 'a+b', a, b, avis: 1|-1, note, at} */
 let etat = {items: [], tomb: {}, gouts: {}, gAt: 0, exclus: [], exAt: 0, journal: [], accords: [], vers: {}, updatedAt: 0};
-const ui = {vue: 'etagere', liste: 'col', filtre: 'tous', tri: 'ajout', outils: false, orgue: 'notes', q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
+const ui = {vue: 'porter', liste: 'col', filtre: 'tous', tri: 'ajout', outils: false, toutVoir: false, q: '', res: null, mode: 'proche', conseils: {}, chat: [], occupe: false, meteo: null};
 try { ui.chat = JSON.parse(localStorage.getItem('sg_chat') || '[]'); } catch {}
 let minuteur;
 async function garder(sync = true) {
@@ -90,7 +90,10 @@ const TOAST = $('#toast');
 function dire1(t, ms = 3200) { const e = TOAST, d = $('#feuille'); if (d.append) (d.open ? d : document.body).append(e); e.textContent = t; e.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(() => e.classList.remove('on'), ms); }
 
 /* ---------- navigation ---------- */
-const VUES = {etagere: vEtagere, chercher: vChercher, orgue: vOrgue, nez: vNez};
+const VUES = {etagere: vEtagere, chercher: vChercher, orgue: vOrgue, nez: vNez, apprendre: vApprendre};
+/* les pages rangées sous un onglet : le geste retour y ramène */
+const RACINE = 'porter', PARENT = {nez: 'chercher', apprendre: 'orgue', melanger: 'porter', carnet: 'porter'};
+const remonter = (v, t) => `<button class="retour" data-a="remonter" data-k="${v}"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>${t}</button>`;
 /* points d'accroche des modules porter.js, achat.js et apprendre.js.
    BLOCS : fonctions qui rendent du HTML. APRES : fonctions appelées une fois la vue affichée. FORMS, CHAMPS : envois et changements. */
 const BLOCS = {etagere: [], envies: [], essais: [], orgue: [], fiche: [], ficheBas: []};
@@ -98,24 +101,24 @@ const APRES = {etagere: [], porter: [], chercher: [], orgue: [], nez: [], fiche:
 const FORMS = {}, CHAMPS = {};
 const blocs = (k, ...x) => BLOCS[k].map(f => f(...x) || '').join('');
 function aller(v) {
-  if (!VUES[v]) v = 'etagere';
-  /* retour ramène à l'étagère, puis quitte ; sans empiler tous les onglets visités */
+  if (!VUES[v]) v = RACINE;
+  /* retour ramène à l'accueil, puis quitte ; sans empiler tous les onglets visités */
   if (location.hash !== '#' + v) {
-    if (location.hash === '#etagere' && !history.state) history.pushState({onglet: 1}, '', '#' + v);
+    if (PARENT[v]) history[history.state?.feuille ? 'replaceState' : 'pushState']({onglet: 1, sous: 1}, '', '#' + v);
+    else if (location.hash === '#' + RACINE && !history.state) history.pushState({onglet: 1}, '', '#' + v);
     else history.replaceState(history.state ? {onglet: 1} : null, '', '#' + v);
   }
   ui.vue = v;
   rendre(); scrollTo(0, 0);
 }
 function rendre() {
-  $$('nav [data-vue]').forEach(b => b.dataset.vue === ui.vue ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $$('nav [data-vue]').forEach(b => b.dataset.vue === (PARENT[ui.vue] || ui.vue) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   /* la page peut se redessiner pendant qu'on écrit (synchro, réponse du Nez) : on rend le texte et le curseur */
   const z = $('#vue'), champs = () => $$('form [name="q"], form [name="t"]', z), saisie = z.dataset.v === ui.vue && champs().map(c => [c.form.dataset.f, c.value, c === document.activeElement]);
   z.innerHTML = VUES[ui.vue](); z.dataset.v = ui.vue; guetter(z);
   for (const [f, t, ici] of saisie || []) { const c = champs().find(x => x.form.dataset.f === f); if (!c) continue; if (t) c.value = t; if (ici && document.activeElement !== c) { c.focus({preventScroll: true}); c.setSelectionRange?.(c.value.length, c.value.length); } }
-  if (ui.vue === 'etagere') duJour();
   for (const f of APRES[ui.vue] || []) f();
-  if (ui.vue === 'nez' && ui.conseils[ui.mode] === undefined && collection().length) lancerConseils();
+  if (ui.vue === 'chercher' && !ui.res && ui.conseils[ui.mode] === undefined && collection().length) lancerConseils();
 }
 
 /* ---------- étagère ---------- */
@@ -126,12 +129,12 @@ function vEtagere() {
   if (!etat.items.length) return `<section class="vide"><div class="vide-fl">${['apothicaire', 'cylindre', 'carre'].map((s, i) => flaconSVG({name: '', house: 'x' + i, level: 0, look: {s, sansEtiquette: true}})).join('')}</div>
     <h1>Ton étagère est vide</h1>${teAInstaller() && !S.ghToken ? '<p class="astuce"><b>D’abord sur iPhone :</b> touche Partager, puis « Sur l’écran d’accueil », et rouvre Sillage depuis son icône. Une connexion faite ici, dans Safari, ne suivrait pas.</p>' : ''}${S.ghToken ? '<p>Ajoute un premier parfum.</p>' : `<h2 class="petit">Ta collection est déjà sur un autre appareil ?</h2><p>Sur le Mac, ouvre les réglages de Sillage et touche « Brancher mon téléphone ». Un code s’affiche.</p><div class="rang">${teAccueil()}</div><p><button class="lien" data-a="reglages">Mettre le jeton et la clé à la main</button></p><h2 class="petit">Sinon</h2>`}
     <div class="rang"><button class="b${S.ghToken ? ' plein' : ''}" data-vue="chercher">Chercher un parfum</button></div></section>`;
-  return `<section class="tete"><h1>${{col: 'Mon étagère', env: 'Mes envies', ess: 'Mes essais'}[ui.liste]}</h1>
-      <div class="onglets" role="group" aria-label="Liste affichée">${[['col', 'Mes parfums', col.length], ['env', 'Envies', env.length], ['ess', 'Essais', ess.length]].map(([k, l, n]) => `<button data-a="liste" data-k="${k}" aria-pressed="${ui.liste === k}">${l} <b>${n}</b></button>`).join('')}</div></section>
-    ${ui.liste === 'col' ? '<div id="jour"></div>' : ''}${blocs({col: 'etagere', env: 'envies', ess: 'essais'}[ui.liste])}
+  return `<section class="tete"><h1>${{col: 'Ma collection', env: 'Mes envies', ess: 'Mes essais'}[ui.liste]}</h1>
+      <div class="onglets" role="group" aria-label="Liste affichée">${[['col', 'Mes parfums', col.length], ['env', 'Envies', env.length], ['ess', 'Essais', ess.length]].filter(([k, , n]) => k !== 'ess' || n || ui.liste === 'ess').map(([k, l, n]) => `<button data-a="liste" data-k="${k}" aria-pressed="${ui.liste === k}">${l} <b>${n}</b></button>`).join('')}</div></section>
+    ${ui.liste === 'col' ? '' : blocs({env: 'envies', ess: 'essais'}[ui.liste])}
     ${src.length ? `<button class="lien ranger" data-a="outils" aria-expanded="${ui.outils || ui.filtre !== 'tous'}">${ui.filtre !== 'tous' ? 'Filtre : ' + FILTRES[ui.filtre] : 'Trier ou filtrer'}</button>${ui.outils || ui.filtre !== 'tous' ? `<div class="outils"><div class="puces" role="group" aria-label="Filtrer">${Object.entries(FILTRES).map(([k, l]) => `<button data-a="filtre" data-k="${k}" aria-pressed="${ui.filtre === k}">${l}</button>`).join('')}</div>
       <label class="tri">Trier <select data-c="tri">${Object.entries(TRIS).map(([k, l]) => `<option value="${k}"${ui.tri === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>` : ''}
-      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Mettre à l'essai »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les conseils du Nez."}</p>`}`;
+      ${etageres(src)}` : `<p class="note-vide">${ui.liste === 'ess' ? "Rien à l'essai. En boutique, cherche le parfum ou prends-le en photo, puis touche « Mettre à l'essai »." : "Rien ici pour l'instant. Ajoute une envie depuis la recherche ou les idées de l’onglet Découvrir."}</p>`}`;
 }
 function trier(l) {
   const f = {ajout: (a, b) => b.addedAt - a.addedAt, nom: (a, b) => a.name.localeCompare(b.name, 'fr'), note: (a, b) => (b.rating || 0) - (a.rating || 0),
@@ -166,67 +169,44 @@ const saisonDe = m => {
   const mois = new Date().getMonth();
   return m ? (m.temp >= 23 ? 'summer' : m.temp >= 14 ? (mois < 6 ? 'spring' : 'autumn') : m.temp >= 9 ? 'autumn' : 'winter') : ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][mois];
 };
-/* même moteur que « Je sors » (porter.js), pour l'occasion la plus probable à cette heure */
-function choixDuJour(m) {
-  const auj = parId(portsDuJour().pop()?.p);
-  if (auj) return {p: auj, porte: true};
-  poRegler(); if (poDemain(poUi.quand)) { const d = poDefaut(); poUi.quand = d.quand; if (!poUi.occTouche) Object.assign(poUi, d); } const {occ, lieu, quand} = poUi, c = choisir({occ, lieu, quand, m}).filter(x => !poUi.non.has(x.p.id))[0];
-  return c && {...c, soir: poSoir(quand), occ, quand};
-}
-async function duJour() {
-  if (!$('#jour') || !collection().length) return;
-  /* la météo peut tarder : on répond d'abord avec la saison, puis on précise */
-  const attente = ui.meteo && now() - ui.meteo.t < 36e5 ? 0 : setTimeout(() => peindreJour(null), jourPeint ? 0 : 900), m = await meteo().catch(() => null); clearTimeout(attente); peindreJour(m);
-}
-let jourPeint = false;
-function peindreJour(m) { jourPeint = true;
-  const z = $('#jour'), c = choixDuJour(m); if (!z) return;
-  if (c?.porte) {
-    z.innerHTML = poHeros(c.p, "Tu portes aujourd'hui", '<p>Je te demanderai plus tard s’il a tenu.</p>', '<button class="b" data-vue="porter">Tu ressors ?</button>');
-    return guetter(z);
-  }
-  const {occ} = poUi, l = poOrdre(poUi.quand).slice(0, 4); if (!l.includes(occ)) l[3] = occ;
-  z.innerHTML = `<div class="puces jour-ou" role="group" aria-label="Où vas-tu ?">${poPuces(l)}<button data-vue="porter">Autre</button></div>
-    ${!c ? `<p class="note-vide">${poVivants().length ? 'Tu as écarté tous tes flacons. <button class="lien" data-a="po-reprendre">Les reprendre</button>' : 'Tous tes flacons sont finis.'}</p>` : !c.ok && !poUi.non.size && !choisir({occ, lieu: poUi.lieu, quand: c.quand, m}).some(x => x.ok) ? `<section class="jour"><div><h2>Pour ${PO_POUR[occ]}</h2><p class="gros">Rien ne va vraiment</p><p>Le mieux est de ne rien mettre, ou très peu.</p><button class="b" data-vue="porter">Voir le moins mauvais</button></div></section>`
-    : poHeros(c.p, `${c.soir ? 'Ce soir' : "Aujourd'hui"}, pour ${PO_POUR[occ]}`, `<p>${m ? `${meteoA(m, c.quand).temp} °C à ${esc(S.lieu)}. ` : ''}${esc(c.raisons[0])}</p>${c.ok ? '' : '<p>Ce n’est pas idéal pour l’occasion.</p>'}<p class="po-dose">${esc(poDosage(c.sprays, occ))}</p>`,
-      `<button class="b plein" data-a="po-porte" data-id="${esc(c.p.id)}" data-n="${poNb(c.sprays)}" data-occ="${occ}" data-q="${c.quand}">Je le porte</button><button class="b" data-a="po-non" data-id="${esc(c.p.id)}">Pas envie</button>`)}${c && poUi.non.size ? '<button class="lien" data-a="po-reprendre">Reprendre les flacons écartés</button>' : ''}`;
-  guetter(z);
-}
 const ADJ = {agrumes: "d'agrumes", fruite: 'fruitées', vert: 'vertes', floral: 'florales', fleurblanche: 'de fleurs blanches', poudre: 'poudrées', epice: 'épicées', bois: 'boisées', cuirfume: 'cuirées', ambre: 'ambrées', gourmand: 'gourmandes', musc: 'musquées', marin: 'marines', oud: "d'oud"};
 const famillesTexte = p => liste(Object.keys(familles(p)).slice(0, 2).map(f => ADJ[f]));
 
 /* ---------- recherche ---------- */
 function vChercher() {
-  return `<section class="tete"><h1>Chercher un parfum</h1></section>
-    <form class="cherche" data-f="chercher" role="search"><input type="search" name="q" value="${esc(ui.q)}" placeholder="Nom, marque ou note" aria-label="Parfum, marque ou note" autocomplete="off" enterkeyhint="search"><button class="b plein">Chercher</button></form>
-    <div class="rang"><label class="b"><input type="file" accept="image/*" data-c="photo" class="cache">Reconnaître sur une photo</label><button class="b" data-a="manuel">Remplir à la main</button></div>
-    <div id="res" aria-live="polite">${ui.res ? resultats() : `<h2 class="petit">Essaie une note</h2><div class="puces">${['vanilla', 'praline', 'caramel', 'tonka bean', 'cherry', 'coffee', 'coconut', 'honey', 'saffron', 'oud'].filter(n => NOTES[n]).map(n => `<button data-a="q" data-q="${esc(NOTES[n].n)}"><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</button>`).join('')}</div>
-    <h2 class="petit">Ou une ambiance</h2><div class="puces">${['sucré', 'frais', 'propre', 'boisé', 'fruité', 'épicé', 'poudré', 'marin'].map(m => `<button data-a="q" data-q="${m}"><s style="background:${FAMILLES[famCherchee(m)].c}"></s>${m.charAt(0).toUpperCase() + m.slice(1)}</button>`).join('')}</div>`}</div>`;
+  const tete = `<section class="tete"><h1>Découvrir</h1></section>
+    <form class="cherche" data-f="chercher" role="search"><input type="search" name="q" value="${esc(ui.q)}" placeholder="Parfum, marque ou note" aria-label="Parfum, marque ou note" autocomplete="off" enterkeyhint="search"><button class="b plein">Chercher</button></form>`;
+  if (ui.res) return `${tete}<div id="res" aria-live="polite">${resultats()}</div>`;
+  const c = ui.conseils[ui.mode];
+  return `${tete}<div class="duo"><label class="b"><input type="file" accept="image/*" data-c="photo" class="cache">Avec une photo</label><button class="b" data-vue="nez">Demander au Nez</button></div>
+    <section class="idees"><h2>Des idées pour toi</h2><div class="puces" role="group" aria-label="Type d’idée">${Object.entries(MODES).map(([k, [l]]) => `<button data-a="mode" data-k="${k}" aria-pressed="${ui.mode === k}">${l}</button>`).join('')}</div>
+    <div id="cons" aria-live="polite">${!collection().length ? '<p class="note-vide">Ajoute quelques parfums à ta collection pour recevoir des idées.</p>' : c?.err ? `<p class="err">${esc(c.err)}</p><button class="b" data-a="relancer">Réessayer</button>` : c?.l ? cartes(c.l) : '<p class="charge">Je compare tes parfums à la base, quelques secondes…</p>'}</div></section>
+    <details class="plus" data-ap="ambiances"${apUi.ouverts.ambiances ? ' open' : ''}><summary>Chercher par ambiance ou par note</summary><div class="puces plie">${['sucré', 'frais', 'propre', 'boisé', 'fruité', 'épicé', 'poudré', 'marin'].map(m => `<button data-a="q" data-q="${m}"><s style="background:${FAMILLES[famCherchee(m)].c}"></s>${m.charAt(0).toUpperCase() + m.slice(1)}</button>`).join('')}${['vanilla', 'praline', 'caramel', 'cherry', 'coffee', 'coconut', 'honey', 'saffron'].filter(n => NOTES[n]).map(n => `<button data-a="q" data-q="${esc(NOTES[n].n)}"><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</button>`).join('')}</div></details>`;
 }
 /* « frais », « sucré », « boisé » : des mots de tous les jours vers une famille */
 const MOTS_FAMILLE = {gourmand: 'sucre gourmand sucree gourmande dessert', agrumes: 'frais fraiche fraicheur agrume agrumes citronne', musc: 'propre musc musque linge savon', bois: 'boise boisee bois', fruite: 'fruite fruitee fruit fruits', epice: 'epice epicee epices', poudre: 'poudre poudree talc', marin: 'marin marine mer iode', floral: 'floral florale fleuri fleurs', fleurblanche: 'solaire', cuirfume: 'cuir fume fumee', ambre: 'ambre ambree oriental orientale chaud resine', vert: 'vert verte aromatique herbe', oud: ''};
 const famCherchee = q => { const m = mots(q).join(' '); return Object.keys(MOTS_FAMILLE).find(k => MOTS_FAMILLE[k].split(' ').includes(m)); };
 const ligneHTML = (p, sous = '', plus = '') => {
   const a = (p.id && parId(p.id)) || possede(p);
-  return `<li><button class="ligne" data-a="ouvrir"${a ? ` data-id="${esc(a.id)}"` : ''} data-n="${esc(p.name)}" data-h="${esc(p.house)}">${visuel(a || {...p, level: 92})}<span><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${sous ? `<small>${sous}</small>` : ''}</span>${a ? `<em>${{col: 'Tu l’as', env: 'Envie', ess: 'À l’essai'}[a.list]}</em>` : p.family && FAMILLES[p.family] ? `<em><s style="background:${FAMILLES[p.family].c}"></s>${esc(FAMILLES[p.family].n)}</em>` : ''}</button>${plus}</li>`;
+  return `<li><button class="ligne" data-a="ouvrir"${a ? ` data-id="${esc(a.id)}"` : ''} data-n="${esc(p.name)}" data-h="${esc(p.house)}">${visuel(a || {...p, level: 92})}<span><strong>${esc(p.name)}</strong><span>${esc(p.house)}</span>${sous ? `<small>${sous}</small>` : ''}${a?.list === 'col' ? '' : ctLigne(p)}</span>${a ? `<em>${{col: 'Tu l’as', env: 'Envie', ess: 'À l’essai'}[a.list]}</em>` : ''}</button>${plus}</li>`;
 };
 function resultats() {
   const r = ui.res;
   if (r.charge) return `<p class="charge">Je cherche « ${esc(ui.q)} »…</p>`;
   const vide = !r.miens.length && !r.dupes.length && !r.base.length && !r.note && !r.fam;
-  return `${r.err ? `<p class="err">${esc(r.err)}</p>` : ''}
+  return `<button class="retour" data-a="effacer"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Revenir aux idées</button>${r.err ? `<p class="err">${esc(r.err)}</p>` : ''}
     ${r.miens.length ? `<h2 class="petit">Chez toi</h2><ul class="lignes">${r.miens.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.fam ? `<h2 class="petit">${esc(FAMILLES[r.fam.k].n)}</h2><p class="def">${esc(FAMILLES[r.fam.k].d)}</p><ul class="lignes">${r.fam.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.note ? `<h2 class="petit">Avec la note ${esc(bas(NOTES[r.note.k].n))}</h2><p class="def">${esc(NOTES[r.note.k].d)}</p><ul class="lignes">${r.note.l.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.base.length ? `<h2 class="petit">Parfums</h2><ul class="lignes">${r.base.map(p => ligneHTML(p)).join('')}</ul>` : ''}
     ${r.dupes.length ? `<h2 class="petit">Dupes et originaux</h2><ul class="lignes">${r.dupes.map(p => ligneHTML(p, p.sous)).join('')}</ul>` : ''}
-    <div class="secours"><p>${vide ? `Je n'ai pas trouvé « ${esc(ui.q)} » dans la base.` : 'Ce n’est pas celui que tu cherches ?'} Le Nez peut chercher sa composition sur le web.</p><button class="b" data-a="demander-fiche">Demander au Nez</button></div>`;
+    <div class="secours"><p>${vide ? `Je n'ai pas trouvé « ${esc(ui.q)} » dans la base.` : 'Ce n’est pas celui que tu cherches ?'} Le Nez peut chercher sa composition sur le web.</p><button class="b" data-a="demander-fiche">Demander au Nez</button><button class="lien" data-a="manuel">Remplir à la main</button></div>`;
 }
 let nRech = 0;
 async function rechercher(q) {
   q = q.trim(); if (!q) return;
   const n = ++nRech, m = mots(q), ok = p => { const t = mots(p.name + ' ' + p.house).join(' '); return m.every(x => t.includes(x)); };
-  ui.q = q; ui.res = {charge: true}; if (ui.vue !== 'chercher') aller('chercher'); else $('#res').innerHTML = resultats();
+  ui.q = q; ui.res = {charge: true}; if (ui.vue !== 'chercher') aller('chercher'); else rendre();
   const vus = new Set(), dupes = [];
   for (const d of DUPES) for (const [x, sous] of [[enPaire(d.d), 'Rappelle ' + d.o.join(', ')], [enPaire(d.o), 'Existe en version moins chère']])
     if (ok(x) && !vus.has(cleParfum(x)) && !possede(x)) { vus.add(cleParfum(x)); dupes.push({...x, sous: esc(sous)}); }
@@ -248,7 +228,7 @@ async function rechercher(q) {
 /* ---------- mon orgue ---------- */
 function vOrgue() {
   const col = collection();
-  if (!col.length) return `<section class="tete"><h1>Mon orgue</h1></section><p class="note-vide">Ajoute des parfums à ton étagère : leurs notes viendront se ranger ici.</p>`;
+  if (!col.length) return `<section class="tete"><h1>Mes goûts</h1></section><p class="note-vide">Ajoute des parfums à ta collection : tes goûts et leurs notes viendront se ranger ici.</p>`;
   const prof = monProfil(), rangs = [['top', 'Tête', 'ce que tu sens tout de suite, une quinzaine de minutes'], ['heart', 'Cœur', 'le caractère du parfum, pendant quelques heures'], ['base', 'Fond', 'ce qui reste sur la peau et les vêtements']];
   const max = {}; const parRang = {};
   for (const [r] of rangs) {
@@ -257,12 +237,13 @@ function vOrgue() {
     max[r] = parRang[r][0]?.[1] || 1;
   }
   const libres = [...new Set(col.flatMap(p => p.notes || []).map(canon))];
-  const tete = `<section class="tete"><h1>Mon orgue</h1><div class="onglets" role="group" aria-label="Partie affichée">${[['notes', 'Mes notes'], ['gouts', 'Mes goûts'], ['apprendre', 'Apprendre']].map(([k, n]) => `<button data-a="orgue" data-k="${k}" aria-pressed="${ui.orgue === k}">${n}</button>`).join('')}</div>`;
-  if (ui.orgue !== 'notes') return `${tete}</section>${ui.orgue === 'gouts' ? portraitGout(prof) : ''}${blocs('orgue', ui.orgue)}`;
-  return `${tete}<p>Tes notes, rangées comme les matières d'un parfumeur. Plus une fiole est pleine, plus la note revient dans tes parfums. Touche-la pour savoir ce qu'elle sent.</p></section>
+  return `<section class="tete"><h1>Mes goûts</h1></section>${portraitGout(prof)}${blocs('orgue', 'gouts')}
+    <section class="tete orgue-t"><h2>Mon orgue à parfums</h2><p>Toutes les notes de ta collection. Plus une fiole est pleine, plus la note revient. Touche-la pour savoir ce qu'elle sent.</p></section>
     <div class="orgue">${rangs.map(([r, n, d]) => `<section class="gradin"><h2>${n} <span>${d}</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes de ${bas(n)}">${parRang[r].map(([k, x]) => fiole(k, x / max[r], x)).join('')}</div></section>`).join('')}
-    ${libres.length ? `<section class="gradin"><h2>Hors pyramide <span>la marque ne dit pas à quel moment on les sent</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes hors pyramide">${libres.map(k => fiole(k, .5, 1)).join('')}</div></section>` : ''}</div>`;
+    ${libres.length ? `<section class="gradin"><h2>Hors pyramide <span>la marque ne dit pas à quel moment on les sent</span></h2><div class="fioles" tabindex="0" role="group" aria-label="Notes hors pyramide">${libres.map(k => fiole(k, .5, 1)).join('')}</div></section>` : ''}</div>
+    <ul class="menus"><li><button data-vue="apprendre"><b>Apprendre les notes</b><span>Un quiz sur tes flacons, et les réponses à tes doutes</span></button></li></ul>`;
 }
+function vApprendre() { return `<section class="tete">${remonter('orgue', 'Mes goûts')}<h1>Apprendre</h1></section>${blocs('orgue', 'apprendre')}`; }
 const fiole = (k, plein, n) => { const i = noteInfo(k), g = etat.gouts[k]; return `<button class="fio${g > 0 ? ' aime' : g < 0 ? ' fuit' : ''}" data-a="note" data-k="${esc(k)}" aria-label="${esc(i.n)}, dans ${n} parfum${n > 1 ? 's' : ''}">${fioleSVG(FAMILLES[i.f]?.c || '#9AA8A1', plein)}<span>${esc(i.n)}</span></button>`; };
 function portraitGout(prof) {
   const f = prof.familles.filter(x => x[1] >= .03).slice(0, 7), t = f.slice(0, 2).map(x => FAMILLES[x[0]]);
@@ -287,34 +268,30 @@ function ouvrirNote(k) {
 }
 
 /* ---------- le Nez ---------- */
-const MODES = {proche: ['Dans mon style', 'Des parfums construits comme ceux que tu as.'], decale: ['Un pas de côté', 'Une note que tu aimes, dans un autre univers.'], loin: ['Dépaysement', 'Des familles que tu connais peu, pour découvrir ce que tu aimes.']};
+const MODES = {proche: ['Proche de mes goûts'], decale: ['Un peu différent'], loin: ['Très différent']};
 const IDEES = ['Explique-moi mes goûts comme si je débutais', 'Un parfum sucré mais pas écœurant pour l’été', 'Lequel de mes parfums pour un rendez-vous ?', 'Quels parfums superposer dans ma collection ?', 'Que manque-t-il à ma collection ?'];
 function vNez() {
-  const c = ui.conseils[ui.mode];
-  return `<section class="tete"><h1>Les conseils du Nez</h1></section>
-    <div class="onglets large" role="group" aria-label="Type de conseil">${Object.entries(MODES).map(([k, [l]]) => `<button data-a="mode" data-k="${k}" aria-pressed="${ui.mode === k}">${l}</button>`).join('')}</div>
-    <p class="def">${MODES[ui.mode][1]}</p>
-    <div id="cons" aria-live="polite">${!collection().length ? '<p class="note-vide">Ajoute quelques parfums à ton étagère pour recevoir des conseils.</p>' : c?.err ? `<p class="err">${esc(c.err)}</p><button class="b" data-a="relancer">Réessayer</button>` : c?.l ? cartes(c.l) : '<p class="charge">Je compare tes parfums à la base, quelques secondes…</p>'}</div>
-    <section class="discute"><h2>Parler au Nez</h2>${S.geminiKey ? '' : '<p class="def">La discussion utilise Gemini : il faut une clé dans les réglages. Les conseils ci-dessus marchent sans.</p>'}
-    <div id="fil">${fil()}</div>${ui.chat.length ? '' : `<div class="puces">${IDEES.map(t => `<button data-a="idee" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+  return `<section class="tete">${remonter('chercher', 'Découvrir')}<h1>Demander au Nez</h1></section>
+    <section class="discute"><p class="def">${S.geminiKey ? 'Il connaît ta collection et tes avis. Pose-lui n’importe quelle question sur les parfums.' : 'La discussion utilise Gemini : il faut une clé dans les réglages.'}</p>
+    <div id="fil">${fil()}</div>${ui.chat.length ? '' : `<div class="puces plie">${IDEES.map(t => `<button data-a="idee" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
     <form data-f="chat" class="cherche"><input name="t" aria-label="Ta question" placeholder="Pose ta question" autocomplete="off" enterkeyhint="send"><button class="b plein">Envoyer</button></form>
     ${ui.chat.length ? '<button class="lien" data-a="vider">Effacer la discussion</button>' : ''}</section>`;
 }
 function cartes(l) {
-  if (!l.length) return '<p class="note-vide">Rien de nouveau dans ce style. Essaie un autre onglet.</p>';
-  return `<ul class="cartes">${l.map(c => {
-    const alt = dupesDe(c)[0], orig = originauxDe(c)[0], part = c.partage.filter(n => NOTES[n]).slice(0, 4);
-    return `<li><button class="carte" data-a="ouvrir" data-n="${esc(c.name)}" data-h="${esc(c.house)}">${visuel({...c, page: c.page || c.fiche?.page, level: 92})}<span><strong>${esc(c.name)}</strong><span class="mais">${esc(c.house)}</span><small>${esc(c.raisons.slice(0, 2).join(' · '))}</small>
-      ${part.length ? `<span class="pts">${part.map(n => `<span><s style="background:${FAMILLES[NOTES[n].f].c}"></s>${esc(NOTES[n].n)}</span>`).join('')}</span>` : ''}</span></button>
-      ${alt ? `<button class="alt" data-a="ouvrir" data-n="${esc(alt.name)}" data-h="${esc(alt.house)}">Moins cher : <b>${esc(alt.name)}</b>, ${esc(alt.house)}</button>` : orig ? `<button class="alt" data-a="ouvrir" data-n="${esc(orig.name)}" data-h="${esc(orig.house)}">L'original : <b>${esc(orig.name)}</b>, ${esc(orig.house)}</button>` : ''}
+  if (!l.length) return '<p class="note-vide">Rien de nouveau dans ce style. Essaie un autre choix au-dessus.</p>';
+  const vus = ui.toutVoir ? l : l.slice(0, 4);
+  return `<ul class="cartes">${vus.map(c => {
+    const alt = dupesDe(c)[0], orig = originauxDe(c)[0];
+    return `<li><button class="carte" data-a="ouvrir" data-n="${esc(c.name)}" data-h="${esc(c.house)}">${visuel({...c, page: c.page || c.fiche?.page, level: 92})}<span><strong>${esc(c.name)}</strong><span class="mais">${esc(c.house)}</span><small>${esc(c.raisons[0])}</small>${ctLigne(c)}</span></button>
+      ${alt ? `<button class="alt" data-a="ouvrir" data-n="${esc(alt.name)}" data-h="${esc(alt.house)}">Moins cher : <b>${esc(alt.name)}</b>, ${esc(alt.house)}${ctLigne(alt)}</button>` : orig ? `<button class="alt" data-a="ouvrir" data-n="${esc(orig.name)}" data-h="${esc(orig.house)}">L'original : <b>${esc(orig.name)}</b>, ${esc(orig.house)}${ctLigne(orig)}</button>` : ''}
       <div class="rang"><button class="b" data-a="envie" data-n="${esc(c.name)}" data-h="${esc(c.house)}">Ajouter aux envies</button><button class="lien" data-a="exclure" data-n="${esc(c.name)}" data-h="${esc(c.house)}">Pas pour moi</button></div></li>`;
-  }).join('')}</ul>`;
+  }).join('')}</ul>${l.length > vus.length ? `<button class="b large tout" data-a="tout-voir">Voir ${l.length - vus.length} autre${l.length - vus.length > 1 ? 's' : ''} idée${l.length - vus.length > 1 ? 's' : ''}</button>` : ''}`;
 }
 async function lancerConseils() {
   const m = ui.mode; ui.conseils[m] = null;
   try { ui.conseils[m] = {l: await conseils(m, etat.items, monProfil(), etat.exclus || [])}; }
   catch (e) { ui.conseils[m] = {err: e.message}; }
-  if (ui.vue === 'nez' && ui.mode === m) { const c = $('.discute input'), t = c?.value, f = c && document.activeElement === c; rendre(); const d = $('.discute input'); if (d && t) d.value = t; if (d && f) d.focus({preventScroll: true}); }
+  if (ui.vue === 'chercher' && !ui.res && ui.mode === m) rendre();
 }
 /* **gras** et retours à la ligne, rien d'autre */
 const texteIA = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
@@ -389,36 +366,36 @@ const blocDupes = (t, l) => `<h3>${t}</h3><ul class="lignes">${l.slice(0, 5).map
 const etage = (n, t, l) => l?.length ? `<div class="et"><dt>${n}<span>${t}</span></dt><dd>${l.map(x => { const i = noteInfo(x); return `<button class="nt" data-a="note" data-k="${esc(i.k)}"><s style="background:${FAMILLES[i.f]?.c || '#9AA8A1'}"></s>${esc(i.n)}</button>`; }).join('')}</dd></div>` : '';
 let ouverte = null;
 function fiche(p) {
-  if (ouverte !== p) delete apUi.ouverts.reste;
+  if (ouverte !== p) for (const k of ['reste', 'fnotes', 'favec', 'fachat']) delete apUi.ouverts[k];
   ouverte = p; courant = p;
   const mien = !!p.id, col = p.list === 'col', prof = monProfil(), aff = !col && toutes(p).length && collection().length ? affinite(p, prof) : null;
   const pr = collection().filter(x => x !== p).map(x => [x, ressemblance(p, x)]).filter(x => x[1] >= 30).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const vraie = p.kind === 'dupe' && p.ref?.name ? p.ref : null;
   const orig = originauxDe(p).filter(o => !vraie || !memeParfum(o, vraie)), alts = [...dupesDe(p), ...(vraie && !memeParfum(vraie, p) ? dupesDe(vraie).filter(d => !memeParfum(d, p)) : [])];
+  const plie = k => apUi.ouverts[k] ? ' open' : '', bas2 = blocs('ficheBas', p), quand = (p.seasons || []).length ? `<p class="quand"><b>Quand le porter</b> ${[...p.seasons.map(s => SAISONS[s]), ...(p.hours || []).map(h => MOMENTS[h])].filter(Boolean).map((x, i) => i ? bas(x) : x).join(', ')}</p>` : '';
   feuille(`<div class="f-haut"><div class="f-img"><div class="f-fl" id="ffl">${flaconSVG(p)}</div><div id="fvues"></div></div><div><h2>${esc(p.name)}</h2><p class="mais">${esc(p.house)}</p>
       <p class="faits">${[p.conc, p.size && p.size + ' ml', p.year, p.perfumer && 'par ' + p.perfumer].filter(Boolean).map(esc).join(' · ')}</p>
       ${p.kind === 'dupe' ? `<p class="tampon">Dupe${vraie ? ` ${esc(de(vraie.name))}${memeParfum(vraie, p) ? '' : ', ' + esc(vraie.house)}` : ''}</p>` : ''}
-      ${aff != null ? `<p class="aff">Dans tes goûts à <b>${aff} %</b>, d'après ses notes</p>` : ''}</div></div>
-    ${mien ? '' : `<div class="rang"><button class="b plein" data-a="ajouter" data-l="col">Je l'ai chez moi</button><button class="b" data-a="ajouter" data-l="ess">Mettre à l'essai</button><button class="b" data-a="ajouter" data-l="env">Ajouter aux envies</button></div>`}
+      <p class="repere" id="frepere"></p>${aff != null ? `<p class="aff">Dans tes goûts à <b>${aff} %</b>, d'après ses notes</p>` : ''}</div></div>
+    ${mien ? '' : `<div class="trio"><button class="b plein" data-a="ajouter" data-l="col">Je l’ai</button><button class="b" data-a="ajouter" data-l="env">J’en ai envie</button><button class="b" data-a="ajouter" data-l="ess">Je l’essaie</button></div>`}
     ${p.list === 'env' || p.list === 'ess' ? `<div class="rang"><button class="b plein" data-a="acquis">Je l'ai acheté</button>${p.list === 'env' ? '<button class="b" data-a="ranger" data-l="ess">Mettre à l\'essai</button>' : '<button class="b" data-a="ranger" data-l="env">Garder en envie</button>'}</div>` : ''}
     ${col ? suivi(p) : ''}
     ${mien && jumeau(p) ? `<button class="lien" data-a="original">Voir le vrai ${esc(p.name)}</button>` : ''}
     ${blocs('fiche', p)}
     ${toutes(p).length ? `<p class="recit">${esc(raconte(p))}</p>
-      <dl class="pyr">${etage('Tête', 'premières minutes', p.top)}${etage('Cœur', 'quelques heures', p.heart)}${etage('Fond', 'ce qui reste', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'ordre non publié', p.notes)}</dl>
       ${barre(Object.entries(familles(p)).slice(0, 6))}
-      <p class="prov">${PROV[p.src] || ''}${(p.sources || []).length ? ' : ' + p.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}.</p>` : `<p>Notes inconnues pour l'instant.</p><div class="rang">${mien ? '<button class="b plein" data-a="completer">Chercher dans la base</button>' : ''}<button class="b" data-a="fiche-ia" data-n="${esc(p.name)}" data-h="${esc(p.house)}">Demander au Nez</button></div>`}
-    ${(p.seasons || []).length ? `<p class="quand"><b>Quand le porter</b> ${[...p.seasons.map(s => SAISONS[s]), ...(p.hours || []).map(h => MOMENTS[h])].filter(Boolean).map((x, i) => i ? bas(x) : x).join(', ')}</p>` : ''}
-    ${col ? reste(p) : ''}
+      <details class="plus" data-ap="fnotes"${plie('fnotes')}><summary>Toutes ses notes, et quand le porter</summary><dl class="pyr">${etage('Tête', 'premières minutes', p.top)}${etage('Cœur', 'quelques heures', p.heart)}${etage('Fond', 'ce qui reste', p.base)}${etage('Notes', p.top?.length ? 'autres' : 'ordre non publié', p.notes)}</dl>
+      ${quand}<p class="prov">${PROV[p.src] || ''}${(p.sources || []).length ? ' : ' + p.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}.</p></details>` : `<p>Notes inconnues pour l'instant.</p><div class="rang">${mien ? '<button class="b plein" data-a="completer">Chercher dans la base</button>' : ''}<button class="b" data-a="fiche-ia" data-n="${esc(p.name)}" data-h="${esc(p.house)}">Demander au Nez</button></div>`}
     ${vraie && !memeParfum(vraie, p) ? blocDupes("L'original", [{...vraie, ...(originauxDe(p).find(o => memeParfum(o, vraie)) || {})}]) : ''}${orig.length ? blocDupes('Il rappelle aussi', orig) : ''}
     ${alts.length ? blocDupes(vraie ? 'Autres versions' : 'Versions moins chères', alts) : ''}
-    ${pr.length ? `<h3>Ce qui s'en rapproche chez toi</h3><ul class="lignes">${pr.map(([x, r]) => ligneHTML(x, `${r} % de ressemblance sur le papier${enCommun(p, x).length ? ' : ' + esc(liste(enCommun(p, x).slice(0, 4).map(n => bas(nomNote(n))))) : ''}`)).join('')}</ul>` : ''}
-    ${blocs('ficheBas', p)}
-    ${col && !(p.level != null && p.level <= 20) ? `<details class="plus"><summary>Où le racheter</summary>` : "<h3>Où l'acheter</h3>"}<div id="prix"><button class="b large" data-a="prix">Chercher les prix</button></div>
-    <p class="bout">${BOUTIQUES.map(([n, f]) => `<a href="${esc(f(encodeURIComponent(p.name + ' ' + p.house)))}" target="_blank" rel="noopener">${n}</a>`).join('')}</p>${col && !(p.level != null && p.level <= 20) ? '</details>' : ''}
+    <div id="fproches"></div>
+    ${col ? reste(p) : ''}
+    ${bas2 || pr.length ? `<details class="plus" data-ap="favec"${plie('favec')}><summary>${col ? 'Le mélanger ou le comparer' : 'Le comparer aux miens'}</summary>${pr.length ? `<h3>Ce qui s'en rapproche chez toi</h3><ul class="lignes">${pr.map(([x, r]) => ligneHTML(x, `${r} % de ressemblance sur le papier${enCommun(p, x).length ? ' : ' + esc(liste(enCommun(p, x).slice(0, 4).map(n => bas(nomNote(n))))) : ''}`)).join('')}</ul>` : ''}${bas2}</details>` : ''}
+    <details class="plus" data-ap="fachat"${plie('fachat')}><summary>${col ? 'Où le racheter' : 'Où l’acheter'}</summary><div id="prix"><button class="b large" data-a="prix">Chercher les prix</button></div>
+    <p class="bout">${BOUTIQUES.map(([n, f]) => `<a href="${esc(f(encodeURIComponent(p.name + ' ' + p.house)))}" target="_blank" rel="noopener">${n}</a>`).join('')}</p></details>
     ${mien ? `<div class="rang bas"><button class="b" data-a="modifier">Modifier la fiche</button><button class="lien danger" data-a="retirer">Retirer de ${{col: 'mon étagère', env: 'mes envies', ess: 'mes essais'}[p.list]}</button></div>` : ''}`);
   if (p.prix?.length) montrerPrix(p, {t: p.prixAt, l: p.prix}, false);
-  images(p); for (const f of APRES.fiche) f(p);
+  images(p); ctApresFiche(p); for (const f of APRES.fiche) f(p);
 }
 /* dans la fiche : la photo trouvée en ligne, ou la mienne, au choix */
 async function images(p, voulu) {
@@ -445,12 +422,11 @@ function suivi(p) {
 }
 function reste(p) {
   const u = usure(p), ouvert = apUi.ouverts.reste ?? (p.level != null && p.level <= 20);
-  return `<section class="reste"><label class="com">Mes impressions<textarea data-c="comment" rows="2" placeholder="Compliments reçus, tenue, souvenir…">${esc(p.comment)}</textarea></label>
-    <details class="plus" data-ap="reste"${ouvert ? ' open' : ''}><summary>Ce qu’il en reste${p.level == null ? '' : ` : ${Math.round(p.level)} %`}</summary>
+  return `<details class="plus reste" data-ap="reste"${ouvert ? ' open' : ''}><summary>Mon flacon${p.level == null ? '' : ` : il en reste ${Math.round(p.level)} %`}</summary><label class="com">Mes impressions<textarea data-c="comment" rows="2" placeholder="Compliments reçus, tenue, souvenir…">${esc(p.comment)}</textarea></label>
     <label class="niv">Niveau restant <output>${p.level == null ? 'fais glisser pour l’indiquer' : Math.round(p.level) + ' %'}</output><input type="range" min="0" max="100" step="1" value="${p.level ?? 100}" data-c="niveau" aria-label="Niveau restant"></label>
     ${p.level === 0 ? '<p>Flacon fini : je ne te le propose plus. Remonte le niveau si tu le rachètes.</p>' : p.level != null && p.level <= 20 ? '<p><b>Bientôt vide.</b> Regarde les prix plus bas si tu veux le racheter.</p>' : ''}
     <div class="deux"><label class="com">Contenance (ml)<input data-c="contenance" inputmode="decimal" value="${esc(p.size)}" placeholder="50"></label><label class="com">Prix payé (€)<input data-c="paye" inputmode="decimal" value="${esc(p.price)}" placeholder="30"></label></div>
-    ${u.reste != null || u.parPort != null ? `<p class="def">${[u.reste != null ? `Tu peux encore le porter environ ${u.reste} jour${u.reste > 1 ? 's' : ''}` : '', u.parPort != null ? `Chaque utilisation te revient pour l'instant à ${euro(u.parPort)}` : ''].filter(Boolean).join('. ')}.</p>` : '<p class="def">Règle le niveau et indique la contenance : j’estimerai ce qu’il te reste, et le niveau baissera chaque fois que tu le portes.</p>'}</details></section>`;
+    ${u.reste != null || u.parPort != null ? `<p class="def">${[u.reste != null ? `Tu peux encore le porter environ ${u.reste} jour${u.reste > 1 ? 's' : ''}` : '', u.parPort != null ? `Chaque utilisation te revient pour l'instant à ${euro(u.parPort)}` : ''].filter(Boolean).join('. ')}.</p>` : '<p class="def">Règle le niveau et indique la contenance : j’estimerai ce qu’il te reste, et le niveau baissera chaque fois que tu le portes.</p>'}</details>`;
 }
 function montrerPrix(p, r, frais = true) {
   const z = $('#prix'); if (!z || ouverte !== p) return;
@@ -664,8 +640,8 @@ async function garderForm(f) {
 
 /* ---------- actions ---------- */
 const A = {
-  fermer, reglages, synchro: () => synchro(true), fiche: b => fiche(parId(b.dataset.id)), ouvrir: b => ouvrir(b.dataset.n, b.dataset.h, b.dataset.id), note: b => ouvrirNote(b.dataset.k),
-  liste: b => { ui.liste = b.dataset.k; ui.filtre = 'tous'; rendre(); }, filtre: b => { ui.filtre = b.dataset.k; rendre(); }, outils: () => { ui.outils = !(ui.outils || ui.filtre !== 'tous'); if (!ui.outils) ui.filtre = 'tous'; rendre(); }, orgue: b => { ui.orgue = b.dataset.k; rendre(); },
+  fermer, reglages, remonter: b => history.state?.sous ? history.back() : aller(b.dataset.k), 'tout-voir': () => { ui.toutVoir = true; rendre(); }, effacer: () => { ui.res = null; ui.q = ''; nRech++; const c = $('.cherche [name="q"]'); if (c) c.value = ''; rendre(); }, synchro: () => synchro(true), fiche: b => fiche(parId(b.dataset.id)), ouvrir: b => ouvrir(b.dataset.n, b.dataset.h, b.dataset.id), note: b => ouvrirNote(b.dataset.k),
+  liste: b => { ui.liste = b.dataset.k; ui.filtre = 'tous'; rendre(); }, filtre: b => { ui.filtre = b.dataset.k; rendre(); }, outils: () => { ui.outils = !(ui.outils || ui.filtre !== 'tous'); if (!ui.outils) ui.filtre = 'tous'; rendre(); },
   q: b => { fermer(); rechercher(b.dataset.q); const i = $('.cherche input'); if (i) i.value = b.dataset.q; },
   manuel: b => formulaire({name: b.dataset.n || '', house: b.dataset.h || '', list: 'col'}), modifier: () => formulaire(ouverte),
   'demander-fiche': () => ficheParIA(ui.q, ''), 'fiche-ia': async b => {
@@ -767,6 +743,6 @@ addEventListener('DOMContentLoaded', async () => {
   document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', crossOrigin: 'anonymous', href: 'https://fonts.googleapis.com/css2?family=Oranienbaum&family=Hanken+Grotesk:wght@400;500;650&display=swap'}));
   const e = await idb.get('etat').catch(() => null); if (e) { delete etat.journal; etat = migrer({...etat, ...e}); recalculer(); }
   navigator.storage?.persist?.().catch(() => {});
-  aller(location.hash.slice(1) || 'etagere'); synchro();
+  aller(location.hash.slice(1) || (etat.items.length ? RACINE : 'etagere')); synchro();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 });

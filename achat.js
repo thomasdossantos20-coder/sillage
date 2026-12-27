@@ -346,19 +346,19 @@ function acEcart(p, o) {
   return null;
 }
 function acPrixLigne(p) {
-  const r = acDernier(p), c = p.kind === 'dupe' ? null : dupesDe(p)[0], y = c && possede(c); if (!r && !c) return '';
+  const r = acDernier(p), c = p.kind === 'dupe' ? null : dupesDe(p)[0], y = c && possede(c);
   const o = r && acMoinsCher(p, r.l), e = o?.exact && acEcart(p, o);
-  const moins = c ? `<button class="alt" data-a="ouvrir" ${acCible(y || c)}>${y?.list === 'col' ? 'Tu as déjà un dupe' : 'Version moins chère à essayer'} : <b>${esc(c.name)}</b>, ${esc(c.house)}</button>` : '';
-  return `<li>${!r ? `<p><b>${esc(p.name)}</b><small>Prix pas encore vérifié</small></p>` : !o ? `<p><b>${esc(p.name)}</b><small>Pas trouvé chez Tendance Parfums le ${dateFR(r.t)}</small></p>` : `<a href="${url(o.u)}" target="_blank" rel="noopener"><span><b>${esc(p.name)}</b><small>${o.exact ? '' : 'Pas trouvé sous ce nom. Le plus proche : '}${esc(o.titre)}, relevé le ${dateFR(r.t)}</small>${e ? `<small${e.d < 0 ? ' class="ac-baisse"' : ''}>${esc(e.t)}</small>` : ''}</span><strong>${o.des ? 'dès ' : ''}${acEuro(o.prix)}</strong></a>`}${moins}</li>`;
+  const moins = c ? `<button class="alt" data-a="ouvrir" ${acCible(y || c)}>${y?.list === 'col' ? 'Tu as déjà un dupe' : 'Version moins chère à essayer'} : <b>${esc(c.name)}</b>, ${esc(c.house)}${y?.list === 'col' ? '' : ctLigne(c)}</button>` : '';
+  return `<li>${!r ? `<p><b>${esc(p.name)}</b>${ctLigne(p)}</p>` : !o ? `<p><b>${esc(p.name)}</b><small>Pas trouvé chez Tendance Parfums le ${dateFR(r.t)}</small></p>` : `<a href="${url(o.u)}" target="_blank" rel="noopener"><span><b>${esc(p.name)}</b><small>${o.exact ? '' : 'Pas trouvé sous ce nom. Le plus proche : '}${esc(o.titre)}, relevé le ${dateFR(r.t)}</small>${e ? `<small${e.d < 0 ? ' class="ac-baisse"' : ''}>${esc(e.t)}</small>` : ''}</span><strong>${o.des ? 'dès ' : ''}${acEuro(o.prix)}</strong></a>`}${moins}</li>`;
 }
 function acPrixHTML() {
   const l = envies(); if (!l.length) return '';
   const e = acUi.enPrix, reste = acAVoir().length, lignes = l.map(acPrixLigne).filter(Boolean), ouvert = acUi.ouvert ?? l.length <= 3, faits = l.filter(acDernier).length;
-  return `<div class="ac-prix-t"><div><h2 class="petit">Prix de tes envies</h2><p class="def">${e ? `Je lis ${e.i} sur ${e.n} : ${esc(e.nom)}` : acUi.bilan ? esc(acUi.bilan) : faits ? 'Chez Tendance Parfums, la boutique que l’appli sait lire.' : 'Je regarde chez Tendance Parfums et je garde le prix pour voir s’il baisse.'}</p></div>
+  return `<div class="ac-prix-t"><div><h2 class="petit">Prix de tes envies</h2><p class="def">${e ? `Je lis ${e.i} sur ${e.n} : ${esc(e.nom)}` : acUi.bilan ? esc(acUi.bilan) : faits ? 'Chez Tendance Parfums, la boutique que l’appli sait lire.' : `Fourchettes relevées en ligne le ${CT_DATE}. Le bouton regarde le prix du jour chez Tendance Parfums et le garde pour voir s’il baisse.`}</p></div>
     <button class="b" data-a="ac-prix"${e ? ' disabled' : ''}>${e ? 'Lecture en cours' : faits && reste && reste < l.length ? reste > 1 ? `Vérifier les ${reste} restants` : 'Vérifier le dernier' : 'Vérifier les prix'}</button></div>
     ${lignes.length ? `${l.length > 3 ? `<button class="lien" data-a="ac-voir-prix" aria-expanded="${ouvert}">${ouvert ? 'Masquer le détail' : 'Voir le détail'}</button>` : ''}${ouvert ? `<ul class="ac-prix-l">${lignes.join('')}</ul>` : ''}` : ''}`;
 }
-const acPeindrePrix = () => { const z = $('#ac-prix'); if (z) z.innerHTML = acPrixHTML(); };
+const acPeindrePrix = () => { const z = $('#ac-prix'); if (z) { z.innerHTML = acPrixHTML(); guetter(z); } };
 async function acVerifier() {
   if (acUi.enPrix) return;
   acUi.enPrix = {i: 0, n: 0, nom: ''}; acUi.bilan = '';

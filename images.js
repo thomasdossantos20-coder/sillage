@@ -53,6 +53,9 @@ function rayon(h, q, urgent) {
 }
 /* complet : fiche ouverte ou parfum à moi. Sinon, une vignette se contente des lectures les plus rentables. */
 async function* pistes(p, complet) {
+  /* le catalogue d'abord : aucune page de boutique à lire, et la photo du flacon seul y est déjà choisie */
+  const cat = await ctPhotos(p, complet ? 900 : 500); for (const f of cat) yield f;
+  if (cat.length && !complet) return;
   /* une fiche ouverte passe avant les vignettes en attente */
   const vite = () => p === ouverte;
   const nom = mots(p.name).filter(m => !VIDES.has(m)), maison = mots(p.house).filter(m => !VIDES.has(m)), version = t => /\ble parfum\b/.test(plat(t));
@@ -112,6 +115,11 @@ async function detourer(blob, max = 700) {
     const a = i % w, y = (i / w) | 0; if (a < x0) x0 = a; if (a > x1) x1 = a; if (y < y0) y0 = y; if (y > y1) y1 = y;
     if ((a && vu[i - 1]) || (a < w - 1 && vu[i + 1]) || vu[i - w] || vu[i + w]) d[i * 4 + 3] = Math.min(255, (255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) * 4 + 40);
   }
+  /* reflet collé au flacon par quelques points : la ligne presque vide entre les deux marque le vrai bas */
+  for (let y = Math.round(y0 + (y1 - y0) * .6), min = (x1 - x0) * .14; y < y1 - 4; y++) { let n = 0; for (let a = x0; a <= x1; a++) n += !vu[y * w + a]; if (n < min) { y1 = y - 1; break; } }
+  /* même chose quand le reflet n'est qu'un bout étroit accroché sous un flacon à fond plat */
+  const large = y => { let n = 0; for (let a = x0; a <= x1; a++) n += !vu[y * w + a]; return n / (x1 - x0 + 1); };
+  for (let y = Math.round(y0 + (y1 - y0) * .7); y < y1 - 5; y++) if (large(y) >= .6 && large(y + 5) < .45) { y1 = y + 2; break; }
   if (x1 - x0 < 20 || y1 - y0 < 20) return {d: c.toDataURL('image/jpeg', .84), coupe: false};
   x.putImageData(im, 0, 0); const s = document.createElement('canvas'); s.width = x1 - x0 + 1; s.height = y1 - y0 + 1; s.getContext('2d').drawImage(c, -x0, -y0);
   return {d: s.toDataURL('image/webp', .86), coupe: true, haut: s.height > s.width * 1.1};
@@ -127,11 +135,11 @@ let vign = 0; const attente = [];
 function photoBoutique(p, complet = true) {
   const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : ''), kv = k + (complet ? '' : '~');
   if (!enVol.has(kv)) enVol.set(kv, (async () => {
-    const c = await idb.get('im4:' + k).catch(() => null);
+    const c = await idb.get('im5:' + k).catch(() => null);
     if (c && Date.now() - c.t < (c.d ? 120 : 5) * JOUR) return c.d ? c : null;
     if (!navigator.onLine) return null;
-    /* trois vignettes à la fois, dans l'ordre de la liste */
-    if (!complet) { if (vign >= 3) await new Promise(r => attente.push(r)); vign++; }
+    /* cinq vignettes à la fois, dans l'ordre de la liste */
+    if (!complet) { if (vign >= 5) await new Promise(r => attente.push(r)); vign++; }
     try {
     /* un flacon seul, debout, sur fond blanc gagne ; boîte, affiche ou mise en scène ne servent qu'à défaut */
     const r0 = ratees, l = [], pts = x => (x.coupe ? 2 : 0) + (x.haut ? 1 : 0);
@@ -144,7 +152,7 @@ function photoBoutique(p, complet = true) {
     l.sort((a, b) => pts(b) - pts(a));
     const v = l[saut % (l.length || 1)] || {};
     /* une panne de réseau ne doit pas être retenue comme « pas de photo » */
-    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im4:' + k, {t: Date.now(), ...v}).catch(() => {});
+    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im5:' + k, {t: Date.now(), ...v}).catch(() => {});
     if (!v.d && ratees !== r0) enVol.delete(kv);
     return v.d ? v : null;
     } finally { if (!complet) { vign--; attente.shift()?.(); } }
@@ -163,8 +171,8 @@ async function imageDepuis(u) {
 /* ---------- affichage ---------- */
 const visuel = p => `<span class="vis" data-n="${esc(p.name)}" data-h="${esc(p.house)}"${p.id ? ` data-id="${esc(p.id)}"` : ''}${p.page ? ` data-p="${esc(p.page)}"` : ''}>${flaconSVG(p)}</span>`;
 const mieuxChezMoi = (p, b) => !p.photoOff && !!p.photoCoupe && !b.coupe;
-const guetteur = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { guetteur.unobserve(e.target); habiller(e.target); } }, {rootMargin: '120px'});
-const guetter = racine => racine.querySelectorAll('.vis:not([data-vu])').forEach(v => { v.dataset.vu = 1; guetteur.observe(v); });
+const guetteur = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { guetteur.unobserve(e.target); e.target.classList.contains('px') ? ctRemplir(e.target) : habiller(e.target); } }, {rootMargin: '120px'});
+const guetter = racine => racine.querySelectorAll('.vis:not([data-vu]), .px:not([data-vu])').forEach(v => { v.dataset.vu = 1; guetteur.observe(v); });
 async function habiller(v) {
   const p = parId(v.dataset.id) || {name: v.dataset.n, house: v.dataset.h, page: v.dataset.p};
   const poser = (src, cl) => { const i = new Image(); i.alt = ''; i.className = cl; i.onload = () => { if (v.isConnected) v.replaceChildren(i); }; i.src = src; };

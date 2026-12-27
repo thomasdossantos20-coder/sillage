@@ -55,7 +55,7 @@ function apFinAvis() {
   feuille(`<h2>${faits ? 'C’est noté' : 'Rien de noté cette fois'}</h2>
     ${faits ? `${lu.phrases.length ? lu.phrases.slice(0, 2).map(x => `<p class="ap-dit">${esc(x.t)}</p>`).join('') : `<p class="ap-dit">${esc(lu.vide)}</p>`}
       <p class="def">${esc([lu.phrases.length ? `C’est une piste tirée de ${n} avis, pas une vérité.` : '', lu.reserve, 'Change une note quand tu veux depuis la fiche du parfum.'].filter(Boolean).join(' '))}</p>
-      <div class="rang"><button class="b plein" data-a="ap-nez">Voir les conseils du Nez</button><button class="b" data-a="fermer">Fermer</button></div>`
+      <div class="rang"><button class="b plein" data-a="ap-nez">Voir des idées pour moi</button><button class="b" data-a="fermer">Fermer</button></div>`
     : `<p class="ap-dit">Porte un de ces flacons, puis reviens dire ce que tu en penses. Un seul avis aide déjà.</p><div class="rang"><button class="b plein" data-a="fermer">Fermer</button></div>`}
     <button class="lien" data-a="ap-avant">Revenir au précédent</button>`);
 }
@@ -224,7 +224,7 @@ const apBlocDoutes = () => `<section class="ap-bloc"><h2>Tes doutes</h2><p>Où v
 /* les conseils arrivent quelques secondes après et refont la page : on rend le curseur à la question */
 APRES.nez.push(() => {
   if (!apUi.focusNez) return;
-  $('.discute input')?.focus({preventScroll: true}); if (ui.conseils[ui.mode]) apUi.focusNez = false;
+  $('.discute input')?.focus({preventScroll: true}); apUi.focusNez = false;
 });
 
 /* ---------- 5. quiz des notes ---------- */
@@ -315,7 +315,7 @@ Object.assign(A, {
   'ap-note': b => { const s = apUi.avis, p = s && parId(s.ids[s.i]); if (!p) return; changer(p, {rating: +b.dataset.v}); ui.conseils = {}; apUi.sale = true; garder(); s.i++; apAvis(); },
   'ap-passe': () => { const s = apUi.avis, p = s && parId(s.ids[s.i]); if (p?.rating) { changer(p, {rating: 0}); ui.conseils = {}; apUi.sale = true; garder(); } if (s) { s.i++; apAvis(); } },
   'ap-avant': () => { const s = apUi.avis; if (s) { s.i = Math.max(0, s.i - 1); apAvis(); } },
-  'ap-nez': () => { apUi.sale = false; fermer(); aller('nez'); },
+  'ap-nez': () => { apUi.sale = false; fermer(); aller('chercher'); },
   'ap-gout': b => {
     const {k} = b.dataset, v = +b.dataset.v; if (etat.gouts[k] === v) delete etat.gouts[k]; else etat.gouts[k] = v;
     etat.gAt = now(); ui.conseils = {}; garder(); rendre(); dire1(etat.gouts[k] ? 'C’est retenu pour tes conseils' : 'Oublié');

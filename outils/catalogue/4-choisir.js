@@ -1,0 +1,9 @@
+// repère les photos d'une déclinaison (« Cologne », « Le Parfum », « Men ») et note les remplaçantes
+const fs=require('fs');const G=JSON.parse(fs.readFileSync('idx.note3')),B=JSON.parse(fs.readFileSync('idx.brut'));
+const T=new Map();for(const f of fs.readdirSync('.').filter(f=>f.endsWith('.json')))for(const x of JSON.parse(fs.readFileSync(f)))if(x.i)T.set(x.i.split('?')[0],x.t);
+const louche=u=>{const t=(T.get(u)||'').toLowerCase().replace(/0910\/0818|0215\/6845/.test(u)?/( cologne)+$|cologne$/:/$^/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/eau de (parfum|toilette|cologne)|(for|pour) (men|women|man\/woman|man|woman|him|her|homme|femme)|(men|women)'?s?\b.{0,3}$|extrait de parfum/g,' ');return /\bcologne\b|\ble parfum\b|\ble\b parfum|parfum\s*$|\ba ?\*?men\b|\bmen\b|limited|edition|collector|\d{4}|old|vintage/.test(t)?1:0};
+const src=fs.readFileSync('3-noter-photos.js','utf8'),noter=eval('(()=>{const sharp=require("sharp");'+src.slice(src.indexOf('async function noter'),src.indexOf('(async()=>{'))+';return noter})()');
+(async()=>{let k=0,lu=0,ch=0;const cle=g=>g.n+'|'+g.m,M=new Map(B.map(g=>[cle(g),g]));const todo=G.filter(g=>{g.i.forEach(x=>x[5]=louche(x[1]));return g.i.length&&g.i[0][5]&&M.get(cle(g)).i.some(x=>!louche(x[1])&&!g.i.some(y=>y[1]===x[1]))});console.log('à revoir',todo.length);
+await Promise.all(Array.from({length:50},async()=>{while(k<todo.length){const g=todo[k++];for(const x of M.get(cle(g)).i.filter(x=>!louche(x[1])&&!g.i.some(y=>y[1]===x[1])).slice(0,3)){try{const q=await noter(x[1]);lu++;g.i.push([...x.slice(0,4),q,0]);if(q>=6)break}catch{}}}}));
+for(const g of G){const a=g.i[0]?.[1];g.i.sort((x,y)=>(y[4]-5*(y[5]||0))-(x[4]-5*(x[5]||0)));if(g.i[0]?.[1]!==a)ch++}
+fs.writeFileSync('idx.note2',JSON.stringify(G));console.log('lues',lu,'photos remplacées',ch)})();

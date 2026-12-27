@@ -191,8 +191,8 @@ function poSortir() {
   const {occ, quand, lieu} = poUi, m = ui.meteo, t = m ? meteoA(m, quand) : null;
   return `<div class="po-choix"><div class="puces" role="group" aria-label="Occasion" id="po-occ">${poPuces(poOrdre(quand))}</div>
       <button type="button" class="po-moment" data-a="po-changer" aria-expanded="${poUi.regle}"><span>${PO_QUAND[quand]}, ${lieu}${t ? `, ${t.temp} °C${t.pluie ? (quand === 'maintenant' ? ', il pleut' : ', pluie probable') : ''}` : poUi.meteoVue ? ', météo indisponible' : ''}</span><b>${poUi.regle ? 'Fermer' : 'Changer'}</b></button>
-      ${poUi.regle ? poBoutons('quand', PO_QUAND, quand, 'Quand') + poBoutons('lieu', {dedans: 'Dedans', dehors: 'Dehors'}, lieu, 'Où') : ''}</div>
-    <div id="po-res">${poResultat()}</div><p class="def po-conseil">${esc(OCCASIONS[occ].conseil)}</p>${poRecit()}`;
+      ${poUi.regle ? poBoutons('quand', PO_QUAND, quand, 'Quand') + poBoutons('lieu', {dedans: 'Dedans', dehors: 'Dehors'}, lieu, 'Où') + `<p class="def">${esc(OCCASIONS[occ].conseil)}</p>` : ''}</div>
+    <div id="po-res">${poResultat()}</div>`;
 }
 function poResultat() {
   const {occ, quand, lieu} = poUi, soir = poSoir(quand), h = soir ? 'soir' : 'jour', d = poJourDe(quand);
@@ -220,16 +220,16 @@ function poResultat() {
   const ligne = (c, titre, texte) => `<li class="po-alt"><button class="ligne" data-a="fiche" data-id="${esc(c.p.id)}">${visuel(c.p)}<span><small><b>${titre}</b></small><strong>${esc(c.p.name)}</strong><small>${esc(texte)}${c.chaud && c.mais[0] ? ' ' + esc(c.mais[0]) : ''} ${esc(poMaj(poCombien(c.sprays)))}.</small></span></button>${bouton(c, 'b')}</li>`;
   const faible = !un.ok ? '<p>Ce n’est pas idéal pour l’occasion, mais c’est ce qui reste de mieux.</p>' : '';
   return `${rappel}${poHeros(un.p, `Pour ${PO_POUR[occ]}, ${PO_QUAND_TEXTE[quand]}`, `<p>${esc(pq(un))}</p>${faible}<p class="po-dose">${esc(poDosage(un.sprays, occ))}</p>`, bouton(un, 'b plein') + `<button class="b" data-a="po-non" data-id="${esc(un.p.id)}">Pas envie</button>`)}
-    ${b || autre ? `<ul class="lignes po-alts">${b ? ligne(b, 'Plan B', `${dit(b)} ${poContraste(b.p, un.p)}`) : ''}${autre ? ligne(autre, 'Pour changer', `${dit(autre)} ${poOubli(autre) ? (autre.p.worn?.length ? `Pas porté depuis le ${dateFR(autre.p.worn[autre.p.worn.length - 1] + 'T12:00')}.` : 'Il n’est pas encore dans ton carnet.') : poContraste(autre.p, un.p)}`) : ''}</ul>` : ''}${reprise}`;
+    ${b || autre ? `<ul class="lignes po-alts">${b ? ligne(b, 'Plan B', `${dit(b)} ${poContraste(b.p, un.p)}`) : ''}${autre && !b ? ligne(autre, 'Pour changer', `${dit(autre)} ${poOubli(autre) ? (autre.p.worn?.length ? `Pas porté depuis le ${dateFR(autre.p.worn[autre.p.worn.length - 1] + 'T12:00')}.` : 'Il n’est pas encore dans ton carnet.') : poContraste(autre.p, un.p)}`) : ''}</ul>` : ''}${reprise}`;
 }
 const poHeros = (p, titre, corps, boutons) => `<section class="jour po-heros"><button class="jour-fl" data-a="fiche" data-id="${esc(p.id)}" aria-label="Ouvrir ${esc(p.name)}">${visuel(p)}</button><div><h2>${titre}</h2><p class="gros">${esc(p.name)}</p>${corps}<div class="rang">${boutons}</div></div></section>`;
 
 /* ---------- raconte ta sortie (Gemini) ---------- */
 function poRecit() {
-  return `<section class="po-recit"><h2>Raconte ta sortie</h2>${S.geminiKey ? `<p class="def">Quelques mots suffisent : où, avec qui, l’ambiance. Le Nez choisit parmi tes flacons.</p>
+  return `<details class="plus po-recit" data-ap="recit"${apUi.ouverts.recit || poUi.ia ? ' open' : ''}><summary>Raconter ma sortie au Nez</summary>${S.geminiKey ? `<p class="def">Quelques mots suffisent : où, avec qui, l’ambiance. Le Nez choisit parmi tes flacons.</p>
     <form data-f="po-recit"><textarea name="t" rows="2" data-c="po-recit" aria-label="Raconte ta sortie" placeholder="Anniversaire dans un bar, il y aura du monde">${esc(poUi.recit)}</textarea><button class="b plein"${poUi.ia?.charge ? ' disabled' : ''}>Demander au Nez</button></form>`
     : '<p class="def">Écris « anniversaire dans un bar, il y aura du monde » et l’IA choisit parmi tes flacons. Il faut une clé Gemini, gratuite.</p><button class="b" data-a="reglages">Mettre ma clé</button>'}
-    <div id="po-ia" aria-live="polite">${poIa()}</div></section>`;
+    <div id="po-ia" aria-live="polite">${poIa()}</div></details>`;
 }
 function poIa() {
   const r = poUi.ia; if (!r) return '';
@@ -397,7 +397,7 @@ function poOuvrirPaire(a, b) {
 function poMajPaire(a, b, bouton) {
   const z = $('#po-paire'), ici = z && $('#feuille').open && z.dataset?.x && [z.dataset.x, z.dataset.y].sort().join('+') === poCle(a, b);
   if (ici) { z.innerHTML = poPaireHTML(paire(a, b), true); guetter(z); }
-  if (ui.vue === 'porter') rendre();
+  if (ui.vue === 'melanger') rendre();
   const d = bouton?.dataset; if (d) $$(`${ici ? '#po-paire' : '#vue'} [data-a="${d.a}"]`).find(x => x.dataset.x === d.x && x.dataset.y === d.y && x.dataset.v === d.v)?.focus({preventScroll: true});
 }
 async function poNezPaire(a, b) {
@@ -464,14 +464,14 @@ function poRetour(j = poAnoter()) {
 const poJ = b => etat.journal.find(j => j.id === b.closest('.po-retour')?.dataset.j);
 
 /* ---------- la vue ---------- */
-const PO_ONGLETS = {sortir: ['Je sors', poSortir], superposer: ['Superposer', poSuperposer], carnet: ['Carnet', poCarnet]};
+const poVide = () => '<p class="note-vide">Ajoute un premier flacon à ta collection, et je te dirai quand et comment le porter.</p><button class="b plein" data-vue="chercher">Chercher un parfum</button>';
 function vPorter() {
-  const tete = `<section class="tete"><h1>Porter</h1><div class="onglets" role="group" aria-label="Partie affichée">${Object.entries(PO_ONGLETS).map(([k, [n]]) => `<button data-a="po-onglet" data-k="${k}" aria-pressed="${poUi.onglet === k}">${n}</button>`).join('')}</div></section>`;
-  if (!collection().length) return `${tete.replace(/<div class="onglets"[\s\S]*<\/div>/, '')}<p class="note-vide">Ajoute un premier flacon à ton étagère, et je te dirai quand et comment le porter.</p><button class="b plein" data-vue="chercher">Chercher un parfum</button>`;
-  return `${tete}${poUi.onglet === 'superposer' ? '' : poRetour()}${PO_ONGLETS[poUi.onglet][1]()}`;
+  if (!collection().length) return `<section class="tete"><h1>Je mets quoi ?</h1></section>${poVide()}`;
+  return `<section class="tete"><h1>Je mets quoi ?</h1></section>${poRetour()}${poSortir()}${blocs('etagere')}
+    ${poRecit()}<ul class="menus"><li><button data-vue="carnet"><b>Mon carnet</b><span>Ce que tu as porté, jour par jour</span></button></li><li><button data-vue="melanger"><b>Mélanger deux parfums</b><span>Les paires à essayer, et celles à éviter</span></button></li></ul>`;
 }
-VUES.porter = vPorter;
-BLOCS.etagere.push(() => poRetour());
+const poPage = (titre, f) => () => `<section class="tete">${remonter('porter', 'Aujourd’hui')}<h1>${titre}</h1></section>${collection().length ? f() : poVide()}`;
+Object.assign(VUES, {porter: vPorter, carnet: poPage('Mon carnet', poCarnet), melanger: poPage('Mélanger', poSuperposer)});
 BLOCS.ficheBas.push(p => {
   if (!p.id || p.list !== 'col' || p.level === 0 || !toutes(p).length) return '';
   const vus = new Set(), l = poVivants().filter(x => x !== p && toutes(x).length).map(x => paire(p, x)).filter(q => q.x >= PO_BON).sort((a, b) => b.x - a.x).slice(0, 2);
@@ -481,8 +481,8 @@ APRES.porter.push(() => {
   const c = $('#po-occ [aria-pressed="true"]'); if (c?.offsetLeft) $('#po-occ').scrollLeft = c.offsetLeft - 60;
   /* la vue peut se refaire pendant qu'on écrit (synchro, météo) : on rend le curseur */
   if (now() - poUi.saisi < 3000 && poUi.recit) { const z = $('.po-recit textarea'); z?.focus?.({preventScroll: true}); z?.setSelectionRange?.(poUi.recit.length, poUi.recit.length); }
-  if (poUi.onglet === 'sortir' && (!ui.meteo || now() - ui.meteo.t > 36e5) && now() - poUi.meteoVue > 6e5) {
-    const avant = !!ui.meteo; poUi.meteoVue = now(); meteo().catch(() => null).then(m => { if ((m || !avant) && ui.vue === 'porter' && poUi.onglet === 'sortir' && !$('#feuille').open && !/^(TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) rendre(); });
+  if ((!ui.meteo || now() - ui.meteo.t > 36e5) && now() - poUi.meteoVue > 6e5) {
+    const avant = !!ui.meteo; poUi.meteoVue = now(); meteo().catch(() => null).then(m => { if ((m || !avant) && ui.vue === 'porter' && !$('#feuille').open && !/^(TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) rendre(); });
   }
 });
 document.addEventListener('input', e => { if (e.target.dataset?.c === 'po-recit') { poUi.recit = e.target.value; poUi.saisi = now(); } });
@@ -497,7 +497,6 @@ Object.assign(FORMS, {
 Object.assign(CHAMPS, {'po-a': t => { poUi.a = t.value; poUi.b = ''; rendre(); }, 'po-b': t => { poUi.b = t.value; rendre(); }});
 const poDuoDe = b => [parId(b.dataset.x), parId(b.dataset.y)];
 Object.assign(A, {
-  'po-onglet': b => { poUi.onglet = b.dataset.k; rendre(); },
   'po-changer': () => { poUi.regle = !poUi.regle; rendre(); $('[data-a="po-changer"]')?.focus?.({preventScroll: true}); },
   'po-choix': b => {
     const {k, v} = b.dataset; poRegler(); poUi.touche = true; poUi.toucheT = now(); poUi.pose = ''; poUi[k] = v;
