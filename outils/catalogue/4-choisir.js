@@ -5,5 +5,5 @@ const louche=u=>{const t=(T.get(u)||'').toLowerCase().replace(/0910\/0818|0215\/
 const src=fs.readFileSync('3-noter-photos.js','utf8'),noter=eval('(()=>{const sharp=require("sharp");'+src.slice(src.indexOf('async function noter'),src.indexOf('(async()=>{'))+';return noter})()');
 (async()=>{let k=0,lu=0,ch=0;const cle=g=>g.n+'|'+g.m,M=new Map(B.map(g=>[cle(g),g]));const todo=G.filter(g=>{g.i.forEach(x=>x[5]=louche(x[1]));return g.i.length&&g.i[0][5]&&M.get(cle(g)).i.some(x=>!louche(x[1])&&!g.i.some(y=>y[1]===x[1]))});console.log('à revoir',todo.length);
 await Promise.all(Array.from({length:50},async()=>{while(k<todo.length){const g=todo[k++];for(const x of M.get(cle(g)).i.filter(x=>!louche(x[1])&&!g.i.some(y=>y[1]===x[1])).slice(0,3)){try{const q=await noter(x[1]);lu++;g.i.push([...x.slice(0,4),q,0]);if(q>=6)break}catch{}}}}));
-for(const g of G){const a=g.i[0]?.[1];g.i.sort((x,y)=>(y[4]-5*(y[5]||0))-(x[4]-5*(x[5]||0)));if(g.i[0]?.[1]!==a)ch++}
+for(const g of G){const a=g.i[0]?.[1];const pts=x=>x[4]-5*(x[5]||0)-(x[2]==='fragflex.com'?1.5:0)/* photos sur miroir */;g.i.sort((x,y)=>pts(y)-pts(x));if(g.i[0]?.[1]!==a)ch++}
 fs.writeFileSync('idx.note2',JSON.stringify(G));console.log('lues',lu,'photos remplacées',ch)})();

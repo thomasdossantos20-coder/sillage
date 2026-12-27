@@ -1,5 +1,5 @@
 // Réseau d'abord, cache en secours hors ligne. Ne supprime que ses propres caches (le Vestiaire partage la même adresse).
-const C = 'sillage-v9';
+const C = 'sillage-v10';
 const SOCLE = ['./', 'index.html', 'style.css', 'notes.js', 'dupes.js', 'savoir.js', 'nez.js', 'catalogue.js', 'flacons.js', 'images.js', 'app.js', 'porter.js', 'achat.js', 'apprendre.js', 'telephone.js', 'outils/qr.js', 'manifest.json', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SOCLE.map(u => new Request(u, {cache: 'reload'}))))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('sillage-') && k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

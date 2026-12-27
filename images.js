@@ -89,8 +89,10 @@ async function* pistes(p, complet) {
   }
 }
 
+/* FragFlex photographie tout sur un miroir */
+const MIROIR = /\/0215\/6845\/4756\//;
 /* enlève le fond blanc en partant des bords, puis recadre au plus près du flacon */
-async function detourer(blob, max = 700) {
+async function detourer(blob, max = 700, miroir = false) {
   const b = await createImageBitmap(blob), k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas');
   const w = c.width = Math.round(b.width * k), h = c.height = Math.round(b.height * k), x = c.getContext('2d', {willReadFrequently: true});
   x.drawImage(b, 0, 0, w, h);
@@ -117,9 +119,20 @@ async function detourer(blob, max = 700) {
   }
   /* reflet collé au flacon par quelques points : la ligne presque vide entre les deux marque le vrai bas */
   for (let y = Math.round(y0 + (y1 - y0) * .6), min = (x1 - x0) * .14; y < y1 - 4; y++) { let n = 0; for (let a = x0; a <= x1; a++) n += !vu[y * w + a]; if (n < min) { y1 = y - 1; break; } }
+  /* flacon posé sur un miroir : on cherche la ligne autour de laquelle le bas se répète à l'envers */
+  if (miroir) {
+    const N = 24, L = [], H = y1 - y0; for (let y = y0; y <= y1; y++) { const r = new Float32Array(N), n = new Float32Array(N); for (let a = x0; a <= x1; a++) { const i = y * w + a, q = Math.min(N - 1, ((a - x0) * N / (x1 - x0 + 1)) | 0); r[q] += vu[i] ? 255 : (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3; n[q]++; } L.push(r.map((v, q) => v / (n[q] || 1))); }
+    let mieux = .75, axe = 0;
+    for (let c = Math.round(H * .77); c < H * .965; c++) {
+      const K = Math.min(H - c, Math.round(H * .16)); let sa = 0, sb = 0, aa = 0, bb = 0, ab = 0, n = 0;
+      for (let k = 2; k <= K; k++) for (let q = 0; q < N; q++) { const a = L[c - k][q], b = L[c + k]?.[q]; if (b == null) continue; sa += a; sb += b; aa += a * a; bb += b * b; ab += a * b; n++; }
+      const r = n > N * 4 ? (n * ab - sa * sb) / Math.sqrt((n * aa - sa * sa) * (n * bb - sb * sb) || 1) : 0; if (r > mieux) { mieux = r; axe = c; }
+    }
+    if (axe) y1 = y0 + axe;
+  }
   /* même chose quand le reflet n'est qu'un bout étroit accroché sous un flacon à fond plat */
-  const large = y => { let n = 0; for (let a = x0; a <= x1; a++) n += !vu[y * w + a]; return n / (x1 - x0 + 1); };
-  for (let y = Math.round(y0 + (y1 - y0) * .7); y < y1 - 5; y++) if (large(y) >= .6 && large(y + 5) < .45) { y1 = y + 2; break; }
+  const part = y => { let n = 0; for (let a = x0; a <= x1; a++) n += !vu[y * w + a]; return n / (x1 - x0 + 1); };
+  for (let y = Math.round(y0 + (y1 - y0) * .7); y < y1 - 5; y++) if (part(y) >= .6 && part(y + 5) < .45) { y1 = y + 2; break; }
   if (x1 - x0 < 20 || y1 - y0 < 20) return {d: c.toDataURL('image/jpeg', .84), coupe: false};
   x.putImageData(im, 0, 0); const s = document.createElement('canvas'); s.width = x1 - x0 + 1; s.height = y1 - y0 + 1; s.getContext('2d').drawImage(c, -x0, -y0);
   return {d: s.toDataURL('image/webp', .86), coupe: true, haut: s.height > s.width * 1.1};
@@ -135,7 +148,7 @@ let vign = 0; const attente = [];
 function photoBoutique(p, complet = true) {
   const saut = p.photoSaut || 0, k = cleParfum(p) + (saut ? ':' + saut : ''), kv = k + (complet ? '' : '~');
   if (!enVol.has(kv)) enVol.set(kv, (async () => {
-    const c = await idb.get('im5:' + k).catch(() => null);
+    const c = await idb.get('im6:' + k).catch(() => null);
     if (c && Date.now() - c.t < (c.d ? 120 : 5) * JOUR) return c.d ? c : null;
     if (!navigator.onLine) return null;
     /* cinq vignettes à la fois, dans l'ordre de la liste */
@@ -144,7 +157,7 @@ function photoBoutique(p, complet = true) {
     /* un flacon seul, debout, sur fond blanc gagne ; boîte, affiche ou mise en scène ne servent qu'à défaut */
     const r0 = ratees, l = [], pts = x => (x.coupe ? 2 : 0) + (x.haut ? 1 : 0);
     for await (const f of pistes(p, complet)) {
-      const i = await telecharger(f.u).then(b => detourer(b)).catch(() => null);
+      const i = await telecharger(f.u).then(b => detourer(b, 700, MIROIR.test(f.u))).catch(() => null);
       if (i) l.push({...f, ...i});
       if (!saut && i && (pts(i) === 3 || (!complet && i.coupe))) break;
       if (l.length >= 4) break;
@@ -152,7 +165,7 @@ function photoBoutique(p, complet = true) {
     l.sort((a, b) => pts(b) - pts(a));
     const v = l[saut % (l.length || 1)] || {};
     /* une panne de réseau ne doit pas être retenue comme « pas de photo » */
-    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im5:' + k, {t: Date.now(), ...v}).catch(() => {});
+    if (v.d ? complet || pts(v) === 3 : complet && ratees === r0) await idb.set('im6:' + k, {t: Date.now(), ...v}).catch(() => {});
     if (!v.d && ratees !== r0) enVol.delete(kv);
     return v.d ? v : null;
     } finally { if (!complet) { vign--; attente.shift()?.(); } }
