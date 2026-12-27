@@ -21,7 +21,7 @@ Site statique (GitHub Pages), sans étape de fabrication. Données sur l'apparei
 | `savoir.js` | Accords entre familles, occasions, réponses aux doutes : principes sourcés, scores estimés |
 | `nez.js` | Ressemblances, profil de goût, conseils, Scento, prix, Gemini |
 | `catalogue.js`, `catalogue/` | Photo et fourchette de prix d'environ 26 900 parfums, en 64 petits paquets chargés à la demande |
-| `base.js`, `catalogue/parfums.json` | Notes, prix repère et avis d'acheteurs de 26 000 parfums ; équivalents moins chers, exploration, avis du web |
+| `base.js`, `catalogue/parfums.json` | Notes, prix repère et avis d'acheteurs de 26 000 parfums ; équivalents moins chers, exploration, réputation (IA) |
 | `images.js` | Vraies photos : catalogue, recherche en ligne, détourage |
 | `flacons.js` | Dessin de secours, tant qu'aucune photo n'est trouvée |
 | `app.js` | Écrans, journal des ports et synchronisation |

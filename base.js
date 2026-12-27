@@ -87,32 +87,36 @@ const bsCompte = n => `${n} avis`;
 /* ce que les gens en disent : le Nez cherche sur le web et résume, avec ses sources */
 const bsAv = {};
 async function bsAvisWeb(p) {
-  return enCache('avis:' + cleParfum(p), 60 * JOUR, async () => {
-    const {v, sources, web} = await gemini(dire(`Cherche sur le web ce que les gens qui ont porté le parfum « ${p.name} » de ${p.house} en disent : forums, communautés de passionnés, blogs, vidéos, avis d'acheteurs. Résume avec tes propres mots l'avis général, sans recopier de phrase. N'écris que ce que les pages trouvées disent ; mets "" ou [] quand elles n'en parlent pas. Si les avis se contredisent, dis-le. Réponds uniquement avec ce JSON : {"trouve":true,"resume":"40 mots maximum","tenue":"faible|moyenne|bonne|très bonne|","sillage":"discret|modéré|fort|très fort|","saisons":["spring|summer|autumn|winter"],"moments":["day|evening|night"],"aime":["3 au maximum, 8 mots chacun"],"reproche":["3 au maximum, 8 mots chacun"],"rappelle":[{"nom":"","maison":"","pourquoi":"10 mots maximum"}]}`), {systeme: NEZ, web: true, temperature: .1});
-    if (!web) throw new Error('La recherche sur le web n’est pas disponible avec ta clé pour l’instant');
-    if (!v || v.trouve === false) return {vide: 1};
+  return enCache('avis2:' + cleParfum(p), 60 * JOUR, async () => {
+    const forme = `Résume avec tes propres mots, sans citer personne ni inventer d'avis. Mets "" ou [] quand tu ne sais pas. Si les avis se contredisent, dis-le. Réponds uniquement avec ce JSON : {"trouve":true,"resume":"40 mots maximum","tenue":"faible|moyenne|bonne|très bonne|","sillage":"discret|modéré|fort|très fort|","saisons":["spring|summer|autumn|winter"],"moments":["day|evening|night"],"aime":["3 au maximum, 8 mots chacun"],"reproche":["3 au maximum, 8 mots chacun"],"rappelle":[{"nom":"","maison":"","pourquoi":"10 mots maximum"}]}`;
+    let r = null; const bloque = +(poMemoire.lire('sg_sansweb') || 0) > now();
+    /* la recherche de Google est réservée aux clés payantes : si elle refuse, on n'insiste pas pendant une semaine */
+    if (!bloque) try { r = await gemini(dire(`Cherche sur le web ce que les gens qui ont porté le parfum « ${p.name} » de ${p.house} en disent : forums, communautés de passionnés, blogs, vidéos, avis d'acheteurs. N'écris que ce que les pages trouvées disent. ${forme}`), {systeme: NEZ, web: 'seul', temperature: .1}); if (!r.web) r = null; } catch (e) { if (/Clé|Réseau/.test(e.message)) throw e; poMemoire.ecrire('sg_sansweb', now() + 7 * JOUR); }
+    const memoire = !r;
+    if (memoire) r = await gemini(dire(`Quelle est la réputation du parfum « ${p.name} » de ${p.house} chez les passionnés de parfum ? Tu n'as pas accès au web : appuie-toi uniquement sur ce que tu sais vraiment de ce parfum précis. S'il t'est inconnu ou si tu risques de le confondre avec un autre, réponds {"trouve":false}. ${forme}`), {systeme: NEZ, temperature: .1, modeles: ['gemini-3.5-flash', ...MODELES]});
+    const {v, sources} = r; if (!v || v.trouve === false) return {vide: 1};
     const t = (x, n) => typeof x === 'string' ? x.trim().slice(0, n) : '', l = x => (Array.isArray(x) ? x : []).map(y => t(y, 90)).filter(Boolean).slice(0, 3);
-    return {resume: t(v.resume, 400), tenue: t(v.tenue, 20), sillage: t(v.sillage, 20), saisons: tab(v.saisons).filter(x => SAISONS[x]), moments: tab(v.moments).filter(x => MOMENTS[x]), aime: l(v.aime), reproche: l(v.reproche), rappelle: (Array.isArray(v.rappelle) ? v.rappelle : []).filter(x => x?.nom).slice(0, 3).map(x => ({name: t(x.nom, 80), house: t(x.maison, 60), pq: t(x.pourquoi, 90)})), sources: sources.slice(0, 5)};
+    return {memoire, resume: t(v.resume, 400), tenue: t(v.tenue, 20), sillage: t(v.sillage, 20), saisons: tab(v.saisons).filter(x => SAISONS[x]), moments: tab(v.moments).filter(x => MOMENTS[x]), aime: l(v.aime), reproche: l(v.reproche), rappelle: (Array.isArray(v.rappelle) ? v.rappelle : []).filter(x => x?.nom).slice(0, 3).map(x => ({name: t(x.nom, 80), house: t(x.maison, 60), pq: t(x.pourquoi, 90)})), sources: memoire ? [] : sources.slice(0, 5)};
   });
 }
 const bsFragrantica = p => 'https://www.google.com/search?q=' + encodeURIComponent('fragrantica ' + p.name + ' ' + p.house);
 function bsAvisHTML(p) {
   const r = bsAv[cleParfum(p)], lien = `<a href="${esc(bsFragrantica(p))}" target="_blank" rel="noopener">Sa page Fragrantica</a>`;
-  if (r?.charge) return '<p class="charge">Le Nez lit les avis sur le web…</p>';
+  if (r?.charge) return '<p class="charge">Le Nez se renseigne sur sa réputation…</p>';
   if (r?.err) return `<p class="err">${esc(r.err)}</p><div class="rang"><button class="b" data-a="bs-avis">Réessayer</button></div><p class="bout">${lien}</p>`;
-  if (!r) return `<p class="def">Le Nez cherche les avis sur le web et te les résume : tenue, puissance, ce qui plaît, ce qui déplaît.</p><button class="b" data-a="bs-avis">Lire les avis</button><p class="bout">${lien}</p>`;
-  if (r.vide) return `<p>Le Nez n’a pas trouvé d’avis fiables sur ce parfum.</p><p class="bout">${lien}</p>`;
+  if (!r) return `<p class="def">Le Nez te résume sa réputation : tenue, puissance, ce qui plaît, ce qui déplaît.</p><button class="b" data-a="bs-avis">Voir sa réputation</button><p class="bout">${lien}</p>`;
+  if (r.vide) return `<p>Le Nez ne connaît pas assez ce parfum pour en parler sans inventer.</p><p class="bout">${lien}</p>`;
   const f = (t, x) => x ? `<div><dt>${t}</dt><dd>${esc(x)}</dd></div>` : '', quand = [...r.saisons.map(s => SAISONS[s]), ...r.moments.map(m => MOMENTS[m])].map((x, i) => i ? bas(x) : x).join(', ');
   return `${r.resume ? `<p>${esc(r.resume)}</p>` : ''}<dl class="bs-faits">${f('Tenue', r.tenue && poMaj(r.tenue))}${f('Puissance', r.sillage && poMaj(r.sillage))}${f('Quand', quand)}${f('On aime', liste(r.aime))}${f('On reproche', liste(r.reproche))}</dl>
     ${r.rappelle.length ? `<h3>On le compare à</h3><ul class="lignes">${r.rappelle.map(x => ligneHTML(x, esc(x.pq))).join('')}</ul>` : ''}
-    <p class="prov">Résumé fait par l’IA à partir de pages trouvées sur le web${r.sources.length ? ' : ' + r.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}. ${lien}.</p>`;
+    <p class="prov">${r.memoire ? 'Ce que l’IA sait de sa réputation, de mémoire, sans avoir lu d’avis : à prendre comme une indication' : `Résumé fait par l’IA à partir de pages trouvées sur le web${r.sources.length ? ' : ' + r.sources.map(s => `<a href="${url(s.u)}" target="_blank" rel="noopener">${esc(s.l)}</a>`).join(', ') : ''}`}. Pour lire les vrais avis : ${lien.replace('Sa page', 'sa page')}.</p>`;
 }
 const bsPeindreAvis = p => { const z = $('#favis'); if (z && ouverte === p) { z.innerHTML = bsAvisHTML(p); guetter(z); } };
 
 /* ---------- dans la fiche ---------- */
 async function bsApresFiche(p) {
   const ici = () => ouverte === p && $('#fproches');
-  idb.get('c:avis:' + cleParfum(p)).then(c => { if (c?.v && !bsAv[cleParfum(p)]) { bsAv[cleParfum(p)] = c.v; bsPeindreAvis(p); } }).catch(() => {});
+  idb.get('c:avis2:' + cleParfum(p)).then(c => { if (c?.v && !bsAv[cleParfum(p)]) { bsAv[cleParfum(p)] = c.v; bsPeindreAvis(p); } }).catch(() => {});
   try {
     /* un dupe étiqueté du nom de l'original n'a pas les avis de l'original */
     if (!jumeau(p)) { const o = await bsTrouver(p), z = $('#fcote'); if (z && ouverte === p && o?.av && o.av.n >= 2) z.innerHTML = `${bsEtoiles(o.av)} <span>${o.av.n} avis d’acheteurs</span>`; }

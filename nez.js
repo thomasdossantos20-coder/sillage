@@ -280,7 +280,7 @@ function lireJSON(t) {
 async function gemini(contenus, {systeme, web = false, json = true, temperature = .4, modeles = MODELES} = {}) {
   if (!S.geminiKey) { const e = new Error('Ajoute ta clé Gemini dans les réglages'); e.cle = true; throw e; }
   let err; const limite = Date.now() + 75000;
-  for (const avecWeb of web ? [true, false] : [false]) for (const m of new Set(modeles)) {
+  for (const avecWeb of web === 'seul' ? [true] : web ? [true, false] : [false]) for (const m of new Set(modeles)) {
     let r; if (Date.now() > limite) throw err || new Error('Gemini met trop de temps, réessaie');
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
